@@ -270,11 +270,11 @@ function FocusAction({d,commit,en}){
  const duration=[Math.floor(elapsed/3600),Math.floor(elapsed/60)%60,elapsed%60].map(n=>String(n).padStart(2,'0')).join(':')
  const reason=en
   ?(d.pending?'Please restore previous temporary settings first.':d.finishing?'Status updates automatically once settings are restored.':running?
-    (d.guardFailed?'Admin telemetry helper unavailable; core settings remain active.':!d.guardGranted?'Core settings applied; approve Windows UAC prompt for kernel boost.':d.incomplete?'Some settings could not be applied; check details below.':'Auto-restores after exiting the game, or stop manually anytime.'):
-    d.testing?'Finish calibration first.':d.recording?'Stop manual capture first.':'Locks 0.50ms timer, optimizes power & Game DVR, and tracks foreground FPS. Full boost requires UAC.')
+    (d.guardFailed?'Admin helper unavailable. Adaptive frame tuning is paused.':!d.guardGranted?'Waiting for Windows approval to measure frames.':d.incomplete?'Some settings could not be applied; check details below.':'Auto-restores after exiting the game, or stop manually anytime.'):
+    d.testing?'Finish calibration first.':d.recording?'Stop manual capture first.':'Measures foreground frame times first. Sustained regressions trigger a rollback. Requires UAC.')
   :(d.pending?'请先恢复上次的临时设置。':d.finishing?'还原系统设置后会自动更新状态。':running?
-    (d.guardFailed?'增强监测不可用，基础设置仍在生效。':!d.guardGranted?'基础设置已应用，请在 Windows 中完成授权。':d.incomplete?'部分设置未应用，请查看专注详情。':'退游后自动恢复，也可以随时手动结束。'):
-    d.testing?'请先结束校准。':d.recording?'请先结束手动采样。':'临时调整供电和后台录像，启动帧率监测。增强功能需要 Windows 授权。')
+    (d.guardFailed?'测帧不可用，已暂停按帧率调优。':!d.guardGranted?'基础设置已应用，请在 Windows 中完成授权。':d.incomplete?'部分设置未应用，请查看专注详情。':'退游后自动恢复，也可以随时手动结束。'):
+    d.testing?'请先结束校准。':d.recording?'请先结束手动采样。':'先测本局前台帧时间，按需调整。持续退化时自动恢复。测帧需要 Windows 授权。')
  return <section className="focusAction" data-state={raw}>
   <div className="between"><h3><Zap fill="currentColor"/>{en?'Extreme Mode':'极限模式'}</h3><span role="status" className="modeState">{state}</span></div>
   <p>{reason}</p>
@@ -287,11 +287,18 @@ function FocusAction({d,commit,en}){
   {d.readOnly&&<small>{en?'Read-only preview: clicking will not alter system settings.':'只读预览中，点击不会更改系统设置。'}</small>}
  </section>
 }
-function Panel({id,d,ask,pref,change,lang,changeLang,commit,tone,selectTone,lines,toggleLines}){
+function Panel({id,d,open,ask,pref,change,lang,changeLang,commit,tone,selectTone,lines,toggleLines}){
  const en=lang==='en'
  const o=(id,title,detail)=><Toggle {...{id,d,title,detail}}/>
+ if(id==='receipt'&&d.decision)return <section className="runReceipt" aria-live="polite">
+  <div className="receiptHeadline"><Activity size={20}/><strong>{d.decision.state}</strong></div>
+  {d.decision.metrics&&<p>{d.decision.metrics}</p>}
+  <ol>{d.decision.lines.map((row,i)=><li key={i}><time>{row.slice(0,8)}</time><div>{row.slice(8).trim()}</div></li>)}</ol>
+  <small>{en?'Local activity only. Measurements are not proof of a performance gain.':'仅在本机展示。采样值不代表已获得性能提升。'}</small>
+ </section>
  if(id==='focus')return <>
   <FocusAction d={d} commit={commit} en={en}/>
+  {d.decision?.lines?.length>0&&<Line title={en?'Optimization details':'优化明细'} detail={d.decision.state}><Button onClick={e=>open('receipt',e)}>{en?'View all':'查看全部'}</Button></Line>}
   {o('auto',en?'Auto-Start on Game Launch':'游戏启动时自动开启',en?'Activates while Flux is running; auto-restores after game exit.':'Flux 运行时生效，退出游戏后自动恢复。')}
   {o('yield',en?'Background CPU Yield':'后台让出处理器',en?'Lowers CPU priority of busy launcher helper processes during gameplay.':'降低高占用启动器辅助进程的优先级。')}
   {o('quietNet',en?'Network comparison':'网络对照模式',en?'Default for new users. Keep frame optimization without active probes, app traffic monitoring, Wi-Fi changes or upload limits. Check disconnections in the local report.':'新用户默认开启。保留帧率优化，暂停主动探测、应用流量监测、无线调整和限速。断开记录只在本机查看。')}
@@ -320,7 +327,7 @@ function Panel({id,d,ask,pref,change,lang,changeLang,commit,tone,selectTone,line
   {d.sharing?.endpoint&&!d.sharing.undecided&&<Line title={en?'Automatic match feedback':'赛后自动反馈'} detail={d.sharing.automatic?(en?'On · Turn off to cancel pending summaries.':'已开启 · 关闭后取消待发送的摘要。'):(en?'Off · Stays off until you choose to re-enable.':'已关闭 · 开启极限模式也不会重新打开。')}><Switch aria-label={en?'Automatic match feedback':'赛后自动反馈'} checked={d.sharing.automatic} disabled={d.readOnly} onCheckedChange={v=>{if(!v)send('share:{"action":"disable"}');else ask('enableFeedback')}}/></Line>}
   <FeedbackBox d={d} en={en} send={send}/>
   <Line title={en?'Restore Snapshot':'恢复快照'} detail={d.pending?(en?'Pending temporary settings detected.':'检测到待恢复的设置。'):d.active?(en?'End active session and revert temporary tweaks.':'结束当前会话并还原临时设置。'):(en?'No pending temporary changes.':'当前没有待恢复的更改。')}><Cmd d={d} id="restore" disabled={!d.active&&!d.pending}>{en?'Restore Now':'立即恢复'}</Cmd></Line>
-  <p>Flux Liquid {d.version||'9.1.2'}　·　Windows x64　·　Glisse</p></>
+  <p>Flux Liquid {d.version||'10.0.0'}　·　Windows x64　·　Glisse</p></>
  if(id==='ranking')return <><Line title={en?'Live Upload':'实时上传'} detail={d.topUp||(en?'Start Extreme Mode to inspect app flows.':'等待极限模式开始采样。')}/><Line title={en?'Live Download':'实时下载'} detail={d.topDown||(en?'Start Extreme Mode to inspect app flows.':'等待极限模式开始采样。')}/><p>{d.guard} {d.policy}</p><Line title={en?'NIC Download':'网卡下载'} detail={d.down}/><Line title={en?'NIC Upload':'网卡上传'} detail={d.up}/></>
  if(id==='probe')return <Probe d={d} en={en}/>
  if(id==='trial')return <>
@@ -334,13 +341,13 @@ function Panel({id,d,ask,pref,change,lang,changeLang,commit,tone,selectTone,line
 }
 const promptsZh={
  enableFeedback:['重新开启赛后自动反馈？','从下次极限模式起，退游后经 Cloudflare 向 Flux 维护者发送版本、硬件与驱动、显示参数、帧率、卡顿和网络探测摘要。保留 30 天，可随时关闭或在原电脑撤回。'],
- extreme:['开启极限模式？','将临时调整供电与游戏录制，启动前台测帧和后台保护。增强功能需要 Windows 授权，退游后恢复。'],
+ extreme:['开启极限模式？','根据前台帧时间检查后台负载与插电性能偏好。持续退化时自动结束并恢复本次临时调整。'],
  network:['应用网络优化？','按当前设置调整插电无线策略，并在样本充足时比较前后 30 秒表现。'],
  memory:['整理内存？','将压缩后台进程工作集，重新使用应用时可能需要重新载入数据。']
 }
 const promptsEn={
  enableFeedback:['Enable automatic reports again?','After future Extreme sessions Flux will send its version, hardware, driver, display, frame, stutter and network summaries via Cloudflare to the maintainer. Reports expire after 30 days. Disable or withdraw on this PC.'],
- extreme:['Start Extreme Mode?','Temporarily optimizes power, timer & Game DVR, starts foreground FPS tracking and background protection. Full boost requires UAC; auto-restores after game exit.'],
+ extreme:['Start Extreme Mode?','Checks background load and AC preferences using foreground frame times. Sustained regressions end the session and restore temporary changes.'],
  network:['Optimize Network?','Applies maximum AC Wi-Fi performance policy and compares 30-second latency before and after when sufficient samples exist.'],
  memory:['Purge Physical RAM?','Trims background process working sets to reclaim free memory immediately.']
 }
@@ -454,6 +461,15 @@ function App(){
   const handle=setTimeout(()=>dismiss(),reduce()||rawD.game?0:Math.max(0,1370-performance.now()))
   return ()=>{clearTimeout(handle);stop()}
  },[!!rawD])
+ const seenReceipt=useRef(0)
+ useEffect(()=>{
+  const n=d?.decision?.revision
+  if(!n||n<=seenReceipt.current||!d?.hostActive||dialog||d?.sharing?.prompt||d?.sharing?.pendingReport>=0||d?.finishing)return
+  if(panel==='receipt'){seenReceipt.current=n;return}
+  if(panel)return
+  seenReceipt.current=n
+  open('receipt')
+ },[d?.decision?.revision,d?.hostActive,dialog,panel,d?.finishing,d?.sharing?.prompt,d?.sharing?.pendingReport])
  if(!d)return <div className="loading"><Brand en={en}/><Spinner/></div>
  const tabs=(en?navEn:navZh).map((label,i)=>{const Icon=navIcons[i];return {value:String(i),label,icon:<Icon/>}})
  const nameMap=en?nameMapEn:nameMapZh
@@ -495,9 +511,9 @@ function App(){
        icon={<Zap fill={d.extreme&&d.active?'currentColor':'none'}/>} onClick={e=>open('focus',e)}/><i aria-hidden="true"/></div>
    </nav>
    {d.sharing?.prompt&&<FirstShare key={d.sharing.prompt} source={d.sharing.prompt} en={en} send={send}/>}
-   {d.sharing?.pendingReport>=0&&!(d.banner&&d.caution)&&!panel&&!dialog?<MatchTag key={d.sharing.pendingReport} d={d} en={en}/>:d.banner?<Glass className="notice" style={{borderRadius:23}} role="status"><div><b>{d.banner}</b><p>{d.body}</p></div><button className="jump" aria-label={en?'Dismiss':'知道了'} onClick={()=>send('dismiss')}><X size={18}/></button></Glass>:localizedToast&&<div className="toast" role="status">{localizedToast}</div>}
+   {d.sharing?.pendingReport>=0&&!(d.banner&&d.caution)&&!panel&&!dialog?<MatchTag key={d.sharing.pendingReport} d={d} en={en}/>:d.banner&&panel!=='receipt'?<Glass className="notice" style={{borderRadius:23}} role="status"><div><b>{d.banner}</b><p>{d.body}</p></div><button className="jump" aria-label={en?'Dismiss':'知道了'} onClick={()=>send('dismiss')}><X size={18}/></button></Glass>:localizedToast&&<div className="toast" role="status">{localizedToast}</div>}
    {['focus','settings'].map(id=><FastPanel key={id} active={panel===id} source={origin} name={id} title={nameMap[id]} en={en} footer={footer[id]} onDismiss={()=>setPanel('')}>{panelContent(id)}</FastPanel>)}
-   <Modal ref={modal} open={regular} className="crystalForm" title={nameMap[panel]||'Flux'} onOpenChange={v=>{if(!v)setPanel('')}} footer={footer[panel]}>
+   <Modal ref={modal} open={regular} className="crystalForm" title={panel==='receipt'?(en?'Optimization details':'优化明细'):nameMap[panel]||'Flux'} onOpenChange={v=>{if(!v)setPanel('')}} footer={footer[panel]}>
      {regular&&<div className="inside">{panelContent(panel)}</div>}
    </Modal>
    <Dialog open={!!dialog} title={prompts[dialog]?.[0]||'Flux'} description={prompts[dialog]?.[1]+(dialog==='network'&&d.options.both.value?(en?' Also caps outbound upload for '+d.appsList[d.app]+'.':' 同时限制 '+d.appsList[d.app]+' 的上传。'):'')} onOpenChange={v=>{if(!v)setDialog('')}} actions={<><Button onClick={()=>setDialog('')}>{en?'Cancel':'取消'}</Button><Button variant="filled" onClick={()=>{commit(dialog);setDialog('')}}>{dialog==='enableFeedback'?(en?'Agree & enable':'同意并开启'):(en?'Continue':'继续')}</Button></>}/>

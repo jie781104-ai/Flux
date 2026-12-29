@@ -17,7 +17,76 @@ static class Pacing{
     Console.WriteLine("100k parse ms="+watch.Elapsed.TotalMilliseconds.ToString("0.0")+" gen0="+(GC.CollectionCount(0)-start));
     Require(a.Parsed==size+500,"parsed");
  }
+ static bool Feed(Adaptive a,ref int t,int frame=4000,double cpu=94,double gpu=50,double free=5,int thermal=0,bool ac=true){
+    var v=Enumerable.Repeat(frame,1000000/frame).ToArray();
+    bool fired=false;
+    for(int i=0;i<8;i++){
+        long tick=Stopwatch.Frequency*(long)++t;
+        var s=new Sample{Tick=tick,Id="A",Hot=cpu,GameGpu=gpu,Free=free,Thermal=thermal,Game=true,Total=16};
+        fired|=a.Push(v,tick,s,ac);
+    }
+    return fired;
+ }
+ static Adaptive Ready(ref int t){
+    var a=new Adaptive();
+    Require(!Feed(a,ref t)&&Feed(a,ref t)&&a.Armed&&a.Kind=="CPU 竞争风险","two foreground windows");
+    a.Changed=true;
+    Require(!Feed(a,ref t),"grace");
+    return a;
+ }
+ static void AdaptiveChecks(){
+    int t=0;
+    var a=new Adaptive();
+    Feed(a,ref t);Feed(a,ref t);
+    for(int i=0;i<6;i++)Require(!Feed(a,ref t,5000),"no rollback without an intervention");
+    var linkEvents=new List<Sample>{new Sample{Id="A",Tick=Stopwatch.Frequency},new Sample{Id="",Tick=2*Stopwatch.Frequency}};
+    var stub=new Trace{Origin=Stopwatch.Frequency};
+    stub.Bins.Add(new Second{Index=2,Severe=1});
+    Require(Adaptive.Correlate(linkEvents,stub).Contains("其中 1 次"),"exit loss and slow frame correlation");
+    Require(Adaptive.Correlate(linkEvents,new Trace()).Contains("其中 0 次"),"missing frames are not evidence");
+    a=Ready(ref t);
+    Require(!Feed(a,ref t,5000)&&!Feed(a,ref t,5000)&&!Feed(a,ref t),"brief fight should recover");
+    for(int i=0;i<4;i++)Require(!Feed(a,ref t,5000,95,97),"mismatched GPU");
+    Require(!Feed(a,ref t,5000)&&!Feed(a,ref t,5000),"wait for sustained change");
+    Require(Feed(a,ref t,5000)&&a.Reason!=""&&!Feed(a,ref t,5000),"rollback fires once");
+    a=new Adaptive();
+    Require(!Feed(a,ref t,4000,55,96)&&Feed(a,ref t,4000,55,96)&&a.Kind.Contains("GPU"),"GPU branch");
+    a=new Adaptive();
+    Require(!Feed(a,ref t,4000,95,30,1)&&Feed(a,ref t,4000,95,30,1)&&a.Kind.Contains("内存"),"memory branch");
+    a=new Adaptive();
+    for(int i=0;i<4;i++){
+        Require(!Feed(a,ref t,4000,93,-1),"missing GPU");
+        Require(!Feed(a,ref t,4000,93,12,5,1),"thermal guard");
+        Require(!Feed(a,ref t,4000,60,30),"stable");
+        Require(!Feed(a,ref t,4000,93,20,6,0,false),"battery");
+    }
+    a=Ready(ref t);
+    Require(a.Observe(new Sample(),false,true),"AC disconnected");
+    a=Ready(ref t);
+    for(int i=0;i<3;i++)Require(a.Observe(new Sample{Thermal=1,Tick=++t*Stopwatch.Frequency},true,true)==(i==2),"thermal rollback");
+    a=Ready(ref t);t+=6;
+    Require(!Feed(a,ref t,5000)&&!Feed(a,ref t,5000),"two worse");
+    t+=6;Require(!Feed(a,ref t,5000),"gap resets strike count");
+    a=Ready(ref t);
+    for(int i=0;i<3;i++)Require(a.Evaluate(new Adaptive.Window{Link="A||",Adapter="",Fps=250,Hot=94,Gpu=50,Low=180,Tail=150,Free=5})==(i==2),"low regression");
+    a=Ready(ref t);
+    for(int i=0;i<3;i++)Require(a.Evaluate(new Adaptive.Window{Link="A||",Adapter="",Fps=250,Hot=94,Gpu=50,Low=245,Tail=80,Free=5,Severe=.5})==(i==2),"tail plus clustered slow frames");
+    a=new Adaptive();
+    var net=new Sample{Id="A",Target="node",Net=21,Alt=25};
+    for(int i=0;i<8;i++){net.Tick=++t*Stopwatch.Frequency;Require(!a.Observe(net,true,false),"link baseline");}
+    a.Policy=true;net.Net=net.Alt=110;
+    for(int i=0;i<6;i++){net.Tick=++t*Stopwatch.Frequency;Require(a.Observe(net,true,false)==(i==5),"dual RTT regression");}
+    a=new Adaptive{Policy=true};net.Net=net.Alt=-1;
+    for(int i=0;i<6;i++){net.Tick=++t*Stopwatch.Frequency;Require(!a.Observe(net,true,true),"quiet no probe");}
+    for(int i=0;i<3;i++){net.Tick=++t*Stopwatch.Frequency;Require(a.Observe(net,true,false)==(i==2),"dual outage");}
+    a=new Adaptive();
+    var timer=Stopwatch.StartNew();
+    for(int i=0;i<180;i++){Feed(a,ref t);if(a.Armed)a.Changed=true;}
+    Require(a.Windows==180&&a.Compared==177&&a.Reason=="","sustained sampling");
+    Console.WriteLine("Adaptive checks passed. 360k synthetic frames including input generation ms="+timer.Elapsed.TotalMilliseconds.ToString("0.00"));
+ }
  public static void Main(){
+    AdaptiveChecks();
    for(int i=0;i<5;i++)Benchmark();
 #if NINE
    var read=new Capture();

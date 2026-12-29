@@ -13,7 +13,13 @@ namespace Flux {
 // The helper only returns counts, sampled timings and action receipts.
 sealed class Guard {
     readonly string key=Guid.NewGuid().ToString("N");
-    EventWaitHandle stop,congested,steady;
+    EventWaitHandle stop,congested,steady,boost,relieve;
+    public void RequestYield(){
+        try{relieve.Set();}catch(ObjectDisposedException){}
+    }
+    public void RequestCpu(){
+        try{boost.Set();}catch(ObjectDisposedException){}
+    }
     public void Calm(bool value){
         try{if(value)steady.Set();else steady.Reset();}catch(ObjectDisposedException){}
     }
@@ -25,6 +31,8 @@ sealed class Guard {
     public Task<int> Job;
     public void Begin(Action<string> receive,bool throttle,int forced,bool cpu){
         stop=new EventWaitHandle(false,EventResetMode.ManualReset,"Local\\FluxGStop"+key);
+        relieve=new EventWaitHandle(false,EventResetMode.ManualReset,"Local\\FluxYield"+key);
+        boost=new EventWaitHandle(false,EventResetMode.ManualReset,"Local\\FluxCpu"+key);
         steady=new EventWaitHandle(false,EventResetMode.ManualReset,"Local\\FluxStable"+key);
         congested=new EventWaitHandle(false,EventResetMode.ManualReset,"Local\\FluxLoss"+key);
         Job=Task.Run(()=>Listen(receive,throttle,forced,cpu));
@@ -54,7 +62,7 @@ sealed class Guard {
             }
         }catch(System.ComponentModel.Win32Exception ex){return ex.NativeErrorCode==1223?1223:2;}
         catch{return 3;}
-        finally{stop.Dispose();congested.Dispose();steady.Dispose();}
+        finally{stop.Dispose();congested.Dispose();steady.Dispose();boost.Dispose();relieve.Dispose();}
     }
     public static int Serve(string[] args){
         int pid,forced;Guid token;
@@ -64,6 +72,8 @@ sealed class Guard {
             using(var parent=Process.GetProcessById(pid))
             using(var me=Process.GetCurrentProcess())
             using(var stop=EventWaitHandle.OpenExisting("Local\\FluxGStop"+args[2]))
+            using(var relieve=EventWaitHandle.OpenExisting("Local\\FluxYield"+args[2]))
+            using(var boost=EventWaitHandle.OpenExisting("Local\\FluxCpu"+args[2]))
             using(var calm=EventWaitHandle.OpenExisting("Local\\FluxStable"+args[2]))
             using(var risk=EventWaitHandle.OpenExisting("Local\\FluxLoss"+args[2]))
             using(var pipe=new NamedPipeClientStream(".","FluxGuard"+args[2],PipeDirection.Out,PipeOptions.None,TokenImpersonationLevel.Anonymous)){
@@ -72,7 +82,7 @@ sealed class Guard {
                 using(var writer=new StreamWriter(pipe)){
                     writer.AutoFlush=true;
                     if(stop.WaitOne(0))return 0;
-                    return Monitor(parent,stop,risk,calm,writer,args[3]=="1",forced,args[5]=="1",args[6]=="1",args[7]=="1");
+                    return Monitor(parent,stop,risk,calm,boost,relieve,writer,args[3]=="1",forced,args[5]=="1",args[6]=="1",args[7]=="1");
                 }
             }
         }catch{return 3;}
@@ -88,7 +98,7 @@ sealed class Guard {
             begin=i;
         }
     }
-    static int Monitor(Process owner,EventWaitHandle stop,EventWaitHandle risk,EventWaitHandle calm,StreamWriter output,bool throttle,int forced,bool cpuEnabled,bool allowYield,bool quiet){
+    static int Monitor(Process owner,EventWaitHandle stop,EventWaitHandle risk,EventWaitHandle calm,EventWaitHandle boost,EventWaitHandle relieve,StreamWriter output,bool throttle,int forced,bool cpuEnabled,bool allowYield,bool quiet){
         if(quiet){forced=-1;throttle=false;}
         var yield=new YieldGroup();int iteration=0;
         var meter=new NetworkMeter();var cpu=new CpuBoost();var qos=new GameQos();
@@ -97,7 +107,7 @@ sealed class Guard {
         DateTime? gone=null;
         try{
             output.WriteLine("A|管理员已授权");
-            if(cpuEnabled)try{output.WriteLine("C|"+cpu.Apply());}catch{output.WriteLine("C|处理器策略不可用");}
+            bool tuned=false;
             if(quiet)output.WriteLine("N|网络对照中，已暂停应用流量监测和上传保护");
             else try{meter.Start();net=true;output.WriteLine("N|应用流量监测中");}
             catch(Exception ex){output.WriteLine("N|无法统计应用流量  "+ex.Message);}
@@ -107,9 +117,14 @@ sealed class Guard {
 #if QA
                 playing=playing||Sensors.Running("FluxWindowFixture");
 #endif
-                if(allowYield&&iteration++%3==0){
+                if(!tuned&&playing&&cpuEnabled&&cap!=null&&boost.WaitOne(0)&&Power.AC&&YieldGroup.InFront()){
+                    tuned=true;
+                    try{output.WriteLine("C|"+cpu.Apply());}catch{output.WriteLine("C|处理器策略不可用");}
+                    if(cpu.HasSnapshot)output.WriteLine("T|1");
+                }
+                if(allowYield&&relieve.WaitOne(0)&&iteration++%3==0){
                     string detail=yield.Tick(playing&&YieldGroup.InFront());
-                    if(detail!="")output.WriteLine("Y|"+detail);
+                    if(detail!=""){output.WriteLine("Y|"+detail);if(yield.Active)output.WriteLine("T|1");}
                 }
                 if(playing){
                     gone=null;
@@ -134,6 +149,7 @@ sealed class Guard {
                 }
                 if(apply!=null&&apply.IsCompleted){
                     output.WriteLine("Q|"+GameQos.Allowed[idx]+(apply.Result?(easing?(releasing?" 网络稳定且上传空闲 · 已撤销限速":" 网络恢复 · 已放宽至 1 Mbps"):tightened?" 上传策略已验证 · 拥塞保护 512 Kbps":" 上传策略已验证 · 1 Mbps"):" 策略调整未验证，请核对"));
+                    output.WriteLine("L|"+(qos.Applied.Count>0?"1":"0"));
                     apply=null;
                 }
                 if(net&&meter.Fault!=""){output.WriteLine("N|"+meter.Fault);net=false;}

@@ -1,4 +1,4 @@
-# Flux 9.1.2 · Windows x64
+# Flux 10.0.0 · Windows x64
 
 把帧率、电脑负载和网络延迟放在同一条时间线上。对局卡顿时，可以逐秒对照电脑和网络发生了什么。
 
@@ -16,9 +16,18 @@
 
 最小化会将 Flux 收到托盘，继续采样。双击托盘图标或重新打开桌面快捷方式即可还原。需要直接以托盘模式运行时，可用 Flux.exe --tray。管理本机更新时，Flux-Setup.exe --stage-current-user 可将更高版本并排安装到独立目录。当前会话继续使用旧版，下次完全退出并打开 Flux 后切换。
 
+## 自适应调优与优化明细
+
+点击闪电 → 优化明细，可查看当前或最近一次会话的执行记录。在 Flux 前台自动展示，游戏期间不抢焦点。退出后可从本机游戏报告查看。已生效、未应用、尝试调整和实际修改分别记录。自动回滚只覆盖极限模式管理的临时调整，手动体检、无线修复和其他软件修改不在范围内。
+
+- 初始阶段阻止休眠，保留已有电源方案、CPU 上限、游戏优先级、系统计时器、PCIe、录像和无线策略。两个连续约 8 秒的前台窗口负载相近时，按最忙逻辑处理器、游戏 3D 占用、可用内存、温度限频和帧时间选择措施。传感器不足或电池供电时不主动调整 CPU。
+- 检测到持续 CPU 竞争风险时核对插电性能偏好。反复慢帧或 CPU 竞争时，可选降低持续忙碌的隐藏启动器助手优先级。确认 GPU 或内存压力时，只处理符合条件的后台负载。不会强改游戏画质、BIOS 或网卡驱动。
+- 实施调整后留出一个窗口。若连续三个可比窗口中，平均帧率下降超过 12%，或 1% Low 下降超过 20%，或 0.1% Low 下降超过 30% 且严重慢帧增加，触发恢复。跨窗口中断、负载或出口明显变化时不累积。重复温度限频、失去交流供电也有保护。阈值为工程判据，无法证明因果或自动辨认排位团战。
+- 上传策略生效时，双探测持续恶化或出口异常可触发恢复。默认网络对照不做主动探测。恢复会结束该次极限模式，游戏退出前不自动重启。请在优化明细核对恢复是否成功，发现异常时检查待恢复快照。
+
 ## 移动瞬移或开启后 Ping 升高
 
-9.1.2 新用户在极限模式下默认启用网络对照。升级保留已有选择。关闭对照后，自动上传限速需要另行开启。网络对照只在本机记录出口变化、网卡错误和丢弃增量，退游后尝试读取系统无线断开事件的时间和次数。事件覆盖所有无线网卡，不能据此判断游戏丢包。回放可跳转至最低连续 5 秒，排除缺秒与不完整区间，仍可能含过场。无线事件和上述 5 秒定位信息均不加入反馈请求。
+10.0.0 新用户在极限模式下默认启用网络对照。升级保留已有选择。关闭对照后，自动上传限速需要另行开启。网络对照只在本机记录出口变化、网卡错误和丢弃增量，退游后尝试读取系统无线断开事件的时间和次数。事件覆盖所有无线网卡，不能据此判断游戏丢包。回放可跳转至最低连续 5 秒，排除缺秒与不完整区间，仍可能含过场。无线事件和上述 5 秒定位信息均不加入反馈请求。
 
 1. 用同一区服和相近时段的自定义游戏对照。记录游戏里的 RTT 抖动、收发丢包和帧时间，留意发生瞬移的时间。普通 Ping 看起来正常也可能存在短时抖动。
 2. 在「闪电 → 网络对照模式」打开对照，再启动极限模式。保留帧率优化，暂停 Flux 主动探测、应用流量监测、无线策略调整和应用上传限速。对照结束后可手动关掉。关掉后仅在上传与网络异常重合且存在持续抢上传的已知下载器时自动限速，手动限速另计。
@@ -38,6 +47,8 @@
 
 ## English
 
+Open the lightning menu → Optimization details to review this session. Flux compares two similar foreground windows before trying workload-specific changes. Persistent frame regressions, a power or thermal safety trigger, or sustained deterioration during upload protection can end Extreme Mode and request recovery. The controller never edits game graphics or firmware. No guaranteed FPS gain, server ping change or automatic fight classification.
+
 Compare frame times, CPU load and public ping on a shared timeline. Download Flux-Setup.exe for Windows x64 with WebView2 and .NET Framework 4.8. Exit the game and quit Flux from the tray before upgrading. This preview is unsigned. Verify the source and checksum. The installer adds a desktop shortcut for the current user.
 
 Use F11 for fullscreen. Hover over either chart, click to freeze, use arrow keys to move and Esc to resume. Missing data stays blank. Public ping is separate from game latency. Frame capture currently targets VALORANT. Save work before applying optimizations and check the restoration status when a session ends.
@@ -53,7 +64,7 @@ Use Windows PowerShell, the x64 .NET Framework 4.8 compiler, Node.js 22+ and pnp
 - .\build.ps1 builds dist\Flux.exe with the embedded UI. The release channel is in assets/channel.txt. Set it to local for disconnected builds.
 - .\tests\conn.ps1 checks diagnostic decisions and makes a live connectivity probe without applying network repairs.
 - .\package.ps1 creates a portable ZIP and verifies each entry.
-- .\prepare.ps1 -Repository OWNER/REPO configures the release channel and docs, rebuilds and verifies the installer. No uploads. Use this command in a release checkout only. Publish Flux-Setup.exe and SHA256SUMS.txt from delivery\site under a matching stable tag such as v9.1.2 before enabling the docs site. Enable Issues for feedback.
+- .\prepare.ps1 -Repository OWNER/REPO configures the release channel and docs, rebuilds and verifies the installer. No uploads. Use this command in a release checkout only. Publish Flux-Setup.exe and SHA256SUMS.txt from delivery\site under a matching stable tag such as v10.0.0 before enabling the docs site. Enable Issues for feedback.
 
 ## License
 

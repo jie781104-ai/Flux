@@ -54,6 +54,7 @@ sealed class PlayLog {
     public readonly List<string> Actions=new List<string>();
     public string LastNet="",LastLimit="",Screen="",Device="",Source="",PathSaved="";
     public bool Warn,Authorized,Stopped,Seen,Quiet;
+    public readonly Adaptive Coach=new Adaptive();
     public readonly PassiveLink passive=new PassiveLink();
     public string wirelessHistory="";
     public int Transfers,HighDelaySamples,OutageSamples,LinkChanges;
@@ -161,6 +162,8 @@ sealed class PlayLog {
         if(Peak.Count==0)b.AppendLine(Quiet?"网络对照期间不采集各应用流量。":"未得到有效的应用流量样本。");
         foreach(var a in Peak.Values.OrderByDescending(f=>f.Up+f.Down).Take(8))
             b.AppendLine(a.App+"    ↑ "+TrafficPlot.Rate(a.Up)+"    ↓ "+TrafficPlot.Rate(a.Down));
+        b.AppendLine("\n本局自适应核对 · "+Coach.Windows+" 个前台窗口 · "+Coach.Compared+" 次可比复查");
+        b.AppendLine(Coach.State);b.AppendLine(Adaptive.Correlate(During,Trace));
         b.AppendLine("\n执行明细");b.AppendLine(String.Join("\n",Actions));
         b.AppendLine("\n恢复结果");b.AppendLine(recovery);
         b.AppendLine("— 表示设备未提供读数或样本不足。完整报告仅保存在本机。赛后摘要按反馈设置处理。");

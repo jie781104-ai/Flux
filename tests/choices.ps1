@@ -12,8 +12,12 @@ $ultimate=[IO.File]::ReadAllText("$PWD\src\Ultimate.cs")
 $ultimate=$ultimate.Substring(0,$ultimate.IndexOf('eligibleSession=IsAutomatic();'))+'eligibleSession=IsAutomatic();}'+$ultimate.Substring($ultimate.IndexOf('    void TryWallpaper('))
 [IO.File]::WriteAllText("$PWD\dist\FakeShare.cs",$sharing)
 [IO.File]::WriteAllText("$PWD\dist\FakeUltimate.cs",$ultimate)
-$qaSources=$sources|Where-Object {$_ -notmatch '(Sharing|Ultimate)\.cs$'}
-& "$fx\csc.exe" @flags /define:QA /t:exe /out:dist\Choices.exe /main:Flux.Desktop @qaSources dist\FakeShare.cs dist\FakeUltimate.cs tests\Choices.cs
+$liquid=[IO.File]::ReadAllText("$PWD\src\Liquid.cs").Replace('hostActive=W.IsActive','hostActive=activeFixture')
+[IO.File]::WriteAllText("$PWD\dist\FakeLiquid.cs",$liquid)
+$app=[IO.File]::ReadAllText("$PWD\src\App.cs").Replace('session.Restore()','FixtureRestore()')
+[IO.File]::WriteAllText("$PWD\dist\FakeApp.cs",$app)
+$qaSources=$sources|Where-Object {$_ -notmatch '(Sharing|Ultimate|Liquid|App)\.cs$'}
+& "$fx\csc.exe" @flags /define:QA /t:exe /out:dist\Choices.exe /main:Flux.Desktop @qaSources dist\FakeApp.cs dist\FakeLiquid.cs dist\FakeShare.cs dist\FakeUltimate.cs tests\Choices.cs
 if($LASTEXITCODE -ne 0){throw 'Choice compilation failed'}
 & .\dist\Choices.exe
 if($LASTEXITCODE -ne 0){throw 'Choice test failed'}

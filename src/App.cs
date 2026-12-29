@@ -109,8 +109,8 @@ partial class Desktop {
                 else if(!ReadOnlyMode&&auto.IsChecked==true&&!blockAuto&&!Session.Pending&&trial==null)BeginUltimate(true);
                 if(recordPending&&capture==null){recordPending=false;_Record();}
             }else{
-                blockAuto=false;
                 if(!absent.HasValue)absent=DateTime.UtcNow;
+                if(!autoHeld||(DateTime.UtcNow-absent.Value).TotalSeconds>=4)blockAuto=autoHeld=false;
                 if(session.Active&&session.Seen&&(DateTime.UtcNow-absent.Value).TotalSeconds>=4)Restore();
             }
             if(finishing)return;
@@ -129,7 +129,7 @@ partial class Desktop {
     }
     System.Windows.Controls.Button burst,burstTune;
     bool extreme,wallpaperChecked;
-    const string ExtremeHint="锁定 0.50ms 极限内核时钟，激活满血功耗与 PCIe 零省电直通，关闭 Windows 后台录像，自动采集前台帧率、压制抢网下载器并挂起动态壁纸。退游自动无损恢复。";
+    const string ExtremeHint="采集前台帧时间，按本局负载调整后台与插电性能偏好。持续退化时自动恢复。";
     void Extreme(){BeginUltimate();}
     string PauseWallpaper(){
         wallpaperChecked=true;
@@ -160,6 +160,7 @@ partial class Desktop {
         FocusDisplay(result,true);
     }
     void FocusDisplay(string details,bool batch=false){
+        StartReceipt(details,extreme?run:null);
         SyncFocus();RefreshRecommendDetails();
         string title=extreme?"基础设置已核对，正在启动管理员增强":batch?"一键优化完成":"高性能专注已开启";
         if(session.Incomplete)title=extreme?"极限专注已开启，部分设置未应用":batch?"优化部分完成，请查看未应用项":"专注已开启，部分设置未应用";
@@ -210,8 +211,15 @@ partial class Desktop {
             var released=pauses.Release();PauseReceipt(released);
             bool wasAwake=session.Awake;
             var text=session.Restore()+(released==null?"":"\n"+released);
-            if(wasAwake)text="已解除防休眠与极限时钟锁定。  "+text;
+            if(wasAwake)text="已解除防休眠请求。  "+text;
             if(log!=null&&log.Stopped&&!log.Warn)text+="  已停止测帧并核对临时策略。";
+            if(log!=null){
+                if(!decisionShown)AddReceipt("未完成可比基线，未启动自适应性能调整。");
+                AddReceipt(Adaptive.Correlate(log.During,log.Trace));
+            }
+            receiptState=(log!=null&&log.Coach.Reason!=""?"自动回滚":"专注结束")+
+                (Session.Pending||log!=null&&log.Warn?" · 撤销待核对":" · 恢复流程已完成");
+            AddReceipt(receiptState+"\n"+text);receiptRevision++;
             notice.Text=text;Note(text);netResult.Text=batchResult.Text=text;
             SyncFocus();RefreshRecommendDetails();optimize.Content="一键优化检测项";optimize.IsEnabled=lastScan!=DateTime.MinValue;
             Tell(Session.Pending?"专注已结束，部分设置有待恢复":"专注已结束",text,Session.Pending);

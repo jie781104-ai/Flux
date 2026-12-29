@@ -29,8 +29,8 @@ class Connectivity {
   now.code="ok";if(Wireless.ResolveAction(first,now,false)!="already")throw new Exception("online");
   now.pathKey="wifi2";if(Wireless.ResolveAction(first,now,false)!="changed")throw new Exception("changed");
   if(Wireless.Plan("portal")!="login"||Wireless.Plan("other")!="")throw new Exception("portal / VPN");
-  if(Updater.ParseRelease("{\"tag_name\":\"v9.1.2\"}")!="")throw new Exception("same version");
-  if(Updater.ParseRelease("{\"tag_name\":\"v9.1.3\"}")!="9.1.3"||Updater.ParseRelease("{\"tag_name\":\"v8.0.2\"}")!="")throw new Exception("version");
+  if(Updater.ParseRelease("{\"tag_name\":\"v10.0.0\"}")!="")throw new Exception("same version");
+  if(Updater.ParseRelease("{\"tag_name\":\"v10.0.1\"}")!="10.0.1"||Updater.ParseRelease("{\"tag_name\":\"v8.0.2\"}")!="")throw new Exception("version");
   Console.WriteLine("Repair decisions, stale reports, games, release checks PASS");
   if(Environment.GetEnvironmentVariable("FLUX_TEST_OFFLINE")=="1"){Console.WriteLine("No live probes requested");return;}
   var live=Wireless.Check().GetAwaiter().GetResult();

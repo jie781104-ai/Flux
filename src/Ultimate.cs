@@ -17,7 +17,7 @@ partial class Desktop {
     TextBlock coreStatus,heatStatus,guardState,netGuard,activity,loadInfo,topUp,topDown,gameReady;
     CheckBox quietNet,smartLimit,allowSync,yieldApps;
     Button reports;
-    bool finishing,exitSoon,inspecting,manualResume,hadWifi;
+    bool finishing,exitSoon,inspecting,manualResume;
     DateTime checkNext;
     bool pressureOn;
     string reportPath="",lastLinkEvidence="";
@@ -85,10 +85,16 @@ partial class Desktop {
     void Receive(PlayLog log,string msg){
         if(log!=run||msg.Length<2||msg[1]!='|')return;
         var body=msg.Substring(2);
+        if("CQYEN".IndexOf(msg[0])>=0)AddReceipt(body);
         switch(msg[0]){
             case 'A':log.Authorized=true;guardState.Text=body;break;
+            case 'T':log.Coach.Changed=true;return;
+            case 'L':log.Coach.Policy=body=="1";return;
             case 'C':loadInfo.Text=body;notice.Text+="\n"+body;break;
-            case 'S':log.Source=body;break;
+            case 'S':
+                log.Source=body;
+                if(body.Contains("帧率采样已停止")&&log.Coach.Changed&&!finishing&&log.Coach.Trip("测帧中断，无法继续验证"))RollBack(log);
+                break;
             case 'N':
                 guardState.Text=log.LastNet=body;
                 if(!finishing)Tell(body.Contains("无法")||session.Incomplete?"极限模式已开启，部分功能不可用":"极限游戏模式已开启，可以开始游戏了",
@@ -115,6 +121,7 @@ partial class Desktop {
                 var match=log.During.FindLast(x=>x.Tick<=tick+Stopwatch.Frequency/2);
                 if(match!=null&&tick-match.Tick>Stopwatch.Frequency*2)match=null;
                 log.Trace.Push(us,tick,log.During,false,parts[2],match);
+                if(!finishing&&(trial==null||log.Coach.Changed)&&!autoHeld)Adapt(log,us,tick,match);
                 if(trial!=null&&profile>0&&tick>trialStart&&tick-(long)(us.Sum(v=>(long)v)*Stopwatch.Frequency/1e6)>=trialStart){
                     trial.Push(us,tick,log.During,true,parts[2]);
                     if(trial.Complete){trial.Hint=GameLoad.Explain(log.During.Where(x=>x.Tick>=trialStart));FinishTrial(trial);}
@@ -140,7 +147,7 @@ partial class Desktop {
     }
     void UpdateSummary(){
         if(run==null||finishing)return;
-        gameReady.Text=(run.Seen?"游戏中":"已就绪，等待游戏")+"   ·   "+(run.Authorized?"管理员内核增强":run.Warn?"基础模式":"等待授权")+"   ·   0.50ms 时钟锁定   ·   "+(run.Source==""?"监测中":run.Source)+"   ·   "+(run.Quiet?"网络对照中":pressureOn&&smartLimit.IsChecked==true?"拥塞保护检查中":run.LastLimit!=""?run.LastLimit:run.Transfers>0?(smartLimit.IsChecked==true?"上传保护待命":"流量监测中"):"等待网络数据");
+        gameReady.Text=(run.Seen?"游戏中":"已就绪，等待游戏")+"   ·   "+(run.Authorized?"管理员测帧":run.Warn?"基础模式":"等待授权")+"   ·   自适应监测   ·   "+(run.Source==""?"监测中":run.Source)+"   ·   "+(run.Quiet?"网络对照中":pressureOn&&smartLimit.IsChecked==true?"拥塞保护检查中":run.LastLimit!=""?run.LastLimit:run.Transfers>0?(smartLimit.IsChecked==true?"上传保护待命":"流量监测中"):"等待网络数据");
         if(run.Transfers>0){
             topUp.Text=Rank(run.Current,true);topDown.Text=Rank(run.Current,false);
         }
@@ -160,7 +167,7 @@ partial class Desktop {
     static bool CleanExit(PlayLog log,int result,bool playing){
         return result==0&&log.Authorized&&log.Stopped&&log.Seen&&!playing;
     }
-    bool QuietMatch {get{return extreme&&run!=null&&run.Quiet;}}
+    bool QuietMatch {get{return autoHeld||(extreme&&run!=null&&run.Quiet);}}
     async void StartGuard(PlayLog log){
 #if QA
         if(skipGuard){log.Warn=true;return;}
@@ -176,7 +183,8 @@ partial class Desktop {
         log.Warn=true;log.Authorized=false;
         var reason=result==1223?"未获管理员授权":"管理员监测已停止（"+result+"）";
         guardState.Text=reason;netGuard.Text=log.Quiet?"仍保留网络对照，不主动探测。":"保留整机网络探测，未启用自动限速。";
-        log.Log(reason);UpdateSummary();
+        log.Log(reason);AddReceipt(reason);receiptRevision++;UpdateSummary();
+        if((log.Coach.Changed||log.Coach.Policy)&&log.Coach.Trip("监测中断，无法继续验证"))RollBack(log);
         Tell("基础性能设置仍生效",reason+"。应用流量、自动限速、处理器增强和自动测帧不可用。",true);
     }
     void SetBusy(bool active){
@@ -198,7 +206,7 @@ partial class Desktop {
             feedbackPrompt="future";
         }
         CancelPendingReport();
-        eligibleSession=IsAutomatic();
+        eligibleSession=IsAutomatic();autoHeld=false;
         var s=samples.LastOrDefault();
         recordPending=reviewing=netOnly=blockAuto=manualResume=false;
         ResetComparison();lastLinkEvidence="";extreme=true;wallpaperChecked=false;
@@ -207,15 +215,16 @@ partial class Desktop {
         log.Before.AddRange(WindowData(30).AsEnumerable().Reverse().TakeWhile(x=>s!=null&&x.Link==s.Link).Reverse());
         bool playing=Sensors.Running(Sensors.Game);
         log.Seen=playing;
-        hadWifi=!log.Quiet&&s!=null&&s.Wifi&&Power.AC;
-        var settings=session.Start(true,hadWifi,true,true,playing,true);
+        var settings=session.Start(false,false,false,false,playing);
+        settings+="\n保留原有电源方案、无线策略、游戏优先级、时钟、PCIe、游戏模式与录制设置。";
+        settings+="\n先采集本局基线，再按负载决定是否介入。";
         if(report!=null&&report.Seconds>=10&&report.Low>0&&report.Fps>0){
             log.Reference=report.Peak>=0?"最近一次手动采样":"上一局";
             log.ReferenceFps=report.Fps;log.ReferenceLow=report.Low;
         }
         report=null;recent.Clear();EstimateUI();
         if(log.Quiet)settings+="\n网络对照中，不探测公网、不调整无线策略或应用限速。";
-        else if(!hadWifi)settings+="\n无线策略等待插电及 Wi-Fi，网线无需此项。";
+        else settings+="\n使用网络探测，保留现有无线配置。";
         log.Log(settings);SetBusy(true);ProfileUI();PresentStudy(log.Trace,true);
 
         FocusDisplay(settings);
@@ -228,7 +237,7 @@ partial class Desktop {
         netResult.Text=log.Quiet?"网络对照中，仅在本机记录连接变化。":"正在监测上传、网关和公网延迟。";
         comparison.Text="启动前    "+PlayLog.Describe(log.Before);
         UpdateSummary();StartGuard(log);
-        if(playing)TryWallpaper(log);
+
         checkNext=DateTime.UtcNow.AddSeconds(25);
         if(!playing||!YieldGroup.InFront())AutoInspect(log,true);
         else activity.Text="游戏前台运行中，暂缓完整后台扫描。";
@@ -239,7 +248,7 @@ partial class Desktop {
         wallpaperChecked=true;return;
 #else
         var note=PauseWallpaper();
-        activity.Text=note;log.Log(note);
+        activity.Text=note;log.Log(note);AddReceipt(note);
 #endif
     }
     async void AutoInspect(PlayLog log,bool full){
@@ -265,13 +274,14 @@ partial class Desktop {
             var hot=found.Where(x=>x.Cpu>=1||x.Gpu>=3).OrderByDescending(x=>x.Cpu+Math.Max(0,x.Gpu)).ToList();
             string desc=found.Count+" 组驻留（"+found.Count(x=>x.Hidden)+" 组隐藏无窗口）  ·  "+(hot.Count==0?"未发现明显计算抢占":"高占用: "+String.Join("、",hot.Take(3).Select(x=>x.Display)));
             if(full)log.Log(desc);
-            var allowed=found.Where(x=>x.CanPause&&(x.Suggested||(allowSync.IsChecked==true&&(x.Key=="OneDrive"||x.Key=="PhoneLink"))));
+            var allowed=found.Where(x=>x.CanPause&&((x.Suggested&&x.Key!="OneDrive"&&x.Key!="PhoneLink"&&(x.Cpu>=1||x.Gpu>=3))||(allowSync.IsChecked==true&&(x.Key=="OneDrive"||x.Key=="PhoneLink"))));
             var pending=allowed.SelectMany(x=>x.Members).Where(m=>!pauses.Has(m.Id)).ToList();
 #if QA
             pending=pending.Where(m=>m.Name=="FluxWindowFixture").ToList();
 #endif
-            if(!manualResume&&pending.Count>0&&Sensors.Running(Sensors.Game)){
+            if(!manualResume&&pending.Count>0&&log.Coach.Armed&&log.Coach.Reason==""&&Sensors.Running(Sensors.Game)&&!YieldGroup.InFront()){
                 pauses.Queue(pending);
+                log.Coach.Changed=true;
                 var detail=pauses.Update(true);
                 if(detail!=null){log.Log(detail);PauseReceipt(detail);}
             }
@@ -285,14 +295,11 @@ partial class Desktop {
     void UltimateTick(Sample s){
         if(run==null||finishing)return;
         if(!String.IsNullOrWhiteSpace(hw.Video)){run.Device=hw.Cpu+"  ·  "+hw.Gpu+"  ·  "+hw.Memory;run.Screen=hw.Video;}
-        if(!s.Wifi||!Power.AC)hadWifi=false;
-        if(!run.Quiet&&s.Wifi&&Power.AC&&!hadWifi){
-            hadWifi=true;
-            try{string result=session.Wireless();run.Log(result);netResult.Text=result;}catch(Exception ex){run.Log(ex.Message);netResult.Text=ex.Message;}
-        }
+
         if(s.Game){
-            if(!run.Seen){run.Seen=true;checkNext=DateTime.UtcNow;ExtremeKernel.BoostGamePriority(true);}
-            run.During.Add(s);TryWallpaper(run);
+            if(!run.Seen){run.Seen=true;checkNext=DateTime.UtcNow;}
+            run.During.Add(s);
+            if(run.Coach.Observe(s,Power.AC,run.Quiet)){RollBack(run);return;}
             if(run.Quiet){
                 run.passive.Observe(s);
             }else CheckPressure(s);

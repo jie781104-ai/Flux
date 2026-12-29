@@ -9,12 +9,14 @@ namespace Flux {
 sealed class CpuBoost {
     Guid plan;
     readonly Dictionary<int,int> saved=new Dictionary<int,int>();
+    public bool HasSnapshot{get{return saved.Count>0;}}
     public string Apply(){
         if(!Power.AC)return "未接电，保留处理器电源设置";
         plan=Power.Plan();
         if(plan==Guid.Empty)return "无法读取活动电源方案";
         var result=new List<string>();
-        for(int i=0;i<3;i++){
+        // Respect configured CPU ceilings and firmware boost policy. Only adjust AC preference.
+        foreach(int i in new[]{0}){
             int old=Power.ReadCpu(plan,i),aim=Power.cpuTargets[i];
             string label=Power.cpuNames[i];
             if(old<0||old>(i==2?6:100)){result.Add(label+"不支持");continue;}

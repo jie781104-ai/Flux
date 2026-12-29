@@ -81,6 +81,7 @@ sealed class YieldGroup {
             ||(path.EndsWith(@"\EpicWebHelper.exe",StringComparison.OrdinalIgnoreCase)&&path.IndexOf(@"\Epic Games\Launcher\Engine\Binaries\",StringComparison.OrdinalIgnoreCase)>=0);
 #endif
     }
+    public bool Active {get{return items.Values.Any(e=>e.Changed);}}
     public string Tick(bool front){
         var lines=new List<string>();
         var seen=new HashSet<int>();

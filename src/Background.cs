@@ -328,6 +328,7 @@ partial class Desktop {
 
     void PauseReceipt(string result){
         if(result==null)return;
+        if(run!=null)AddReceipt(result);
         pauseLabel.Text=result;unpause.Visibility=pauses.Pending?Visibility.Visible:Visibility.Collapsed;
         foreach(var a in apps){
             bool held=a.Members.Any(m=>pauses.Has(m.Id));

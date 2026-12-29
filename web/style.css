@@ -709,3 +709,10 @@ body:has(.fastPanel[open]) .water{pointer-events:none}
 .matchTag{position:fixed;bottom:110px;left:50%;transform:translateX(-50%);z-index:30;width:min(610px,94vw);padding:18px 20px 15px;border-radius:26px;color:var(--ink);background:var(--solid);box-shadow:0 12px 50px #06162824,0 0 0 1px var(--line)}
 .matchTag .actions{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
 .matchTag select{font:inherit;border:1px solid var(--line);color:inherit;background:var(--solid);border-radius:22px;padding:6px 8px}
+.runReceipt{font-size:14px;line-height:1.58;padding:0 3px 8px;overflow-wrap:anywhere;white-space:pre-line}
+.receiptHeadline{display:flex;align-items:center;gap:10px;border-radius:18px;padding:15px;background:color-mix(in srgb,var(--accent) 12%,transparent)}
+.receiptHeadline svg{flex:none;color:var(--link)}
+.runReceipt ol{margin:10px 0;padding:0;list-style:none;max-height:46vh;overflow:auto;overscroll-behavior:contain}
+.runReceipt li{display:grid;grid-template-columns:72px 1fr;gap:6px;padding:13px 5px;border-bottom:1px solid #8883}
+.runReceipt time,.runReceipt small{opacity:.72;font-variant-numeric:tabular-nums}
+.runReceipt time{font-size:12px;padding-top:2px}

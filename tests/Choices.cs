@@ -7,6 +7,9 @@ using System.Windows;
 using Microsoft.Web.WebView2.Core;
 namespace Flux{
 partial class Desktop{
+    bool activeFixture;
+    int restores;
+    string FixtureRestore(){restores++;session.Active=false;return "Fixture restored";}
     object fakeChoice;
     List<string> sent=new List<string>();
     static int result=1;
@@ -89,6 +92,27 @@ partial class Desktop{
             matchStats.events=new[]{new Episode{at=12,worst=51,slow=2}};
             ShareFinished(log);await Task.Delay(30800);
             Check(sent.Count==4&&pendingReport<0,"30s expiry sends once");
+            await ui.ExecuteScriptAsync("document.querySelector('dialog[open] .closeQuick')?.click()");
+            await Task.Delay(420);
+            StartReceipt("已应用  防休眠\n原已生效  Windows 游戏模式\n未应用  插电性能偏好",null);
+            AddReceipt("CPU 性能偏好 32 → 0");Publish();await Task.Delay(450);
+            Check(await ui.ExecuteScriptAsync("!document.querySelector('.runReceipt')")=="true","game focus never interrupted by receipt");
+            activeFixture=true;Publish();await Task.Delay(850);
+            Check(await ui.ExecuteScriptAsync("document.querySelectorAll('.runReceipt li').length===2 && document.querySelector('.runReceipt').innerText.includes('32 → 0')")=="true","foreground itemized receipt");
+            await Shot("optimization10");
+            await ui.ExecuteScriptAsync("document.querySelector('.runReceipt').closest('dialog').querySelector('button').click()");
+            await Task.Delay(500);
+            await ui.ExecuteScriptAsync("document.querySelector('button[aria-label=专注设置],button[aria-label=\"Focus Settings\"]').click()");
+            await Task.Delay(500);
+            await ui.ExecuteScriptAsync("Array.from(document.querySelectorAll('button')).find(x=>/查看全部|View all/.test(x.innerText)).click()");
+            await Task.Delay(500);
+            Check(await ui.ExecuteScriptAsync("!!document.querySelector('.runReceipt')")=="true","receipt can be reopened");
+            var synthetic=run=new PlayLog{Quiet=true};
+            session.Active=extreme=true;eligibleSession=true;
+            synthetic.Coach.Trip("fixture");
+            RollBack(synthetic);RollBack(synthetic);
+            await Task.Delay(400);
+            Check(restores==1&&autoHeld&&blockAuto&&!eligibleSession&&!extreme&&run==null&&receiptState.Contains("自动回滚"),"single rollback, re-entry held and automatic sharing cancelled");
             result=0;
         }catch(Exception e){Console.WriteLine(e);}finally{ReadOnlyMode=true;W.Close();}
     }

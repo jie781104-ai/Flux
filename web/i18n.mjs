@@ -227,6 +227,26 @@ const exactMap={
 }
 
 const phraseRules=[
+ [/前台采样中，等待两个连续可比窗口/g,'Waiting for two comparable foreground windows'],
+ [/保留原有电源方案、无线策略、游戏优先级、时钟、PCIe、游戏模式与录制设置。/g,'Kept the power plan, Wi-Fi policy, priority, timer, PCIe, Game Mode and capture settings.'],
+ [/先采集本局基线，再按负载决定是否介入。/g,'Collect a baseline before adjusting settings.'],
+ [/等待前台数据。不会清空内存缓存、修改 BIOS 或开机自启。/g,'Waiting for foreground data. Cache, firmware and startup entries are left alone.'],
+ [/后台让出处理器未启用。/g,'Background CPU yield is off.'],
+ [/未授权自动暂停同步客户端。/g,'Sync client suspension is off.'],
+ [/网络对照中，不探测公网、不调整无线策略或应用限速。/g,'Network comparison is on. No internet probes, wireless changes or upload limits.'],
+ [/使用网络探测，保留现有无线配置。/g,'Link probes enabled. Wireless settings preserved.'],
+ [/CPU 竞争风险/g,'Possible CPU contention'],[/游戏 GPU 高负载/g,'High game GPU load'],
+ [/内存紧张/g,'Memory pressure'],[/温度限频/g,'Thermal throttling'],[/连续慢帧/g,'Repeated slow frames'],
+ [/慢帧，瓶颈未明确/g,'Slow frames, cause uncertain'],[/传感器样本不足/g,'Insufficient sensor readings'],
+ [/电池供电，保留原策略/g,'On battery, settings preserved'],[/负载平稳/g,'Stable load'],
+ [/观察中/g,'Observing'],[/保留现状/g,'Unchanged'],[/已进入验证期/g,'Checking results'],
+ [/持续监测 · 未触发回滚/g,'Monitoring, no rollback triggered'],[/暂时无|暂无已确认的性能调整/g,'No verified changes yet'],
+ [/负载或出口变化，暂不比较/g,'Load or connection changed. Comparison paused.'],
+ [/回滚参考/g,'Reference'],[/自动回滚/g,'Automatic rollback'],[/恢复流程已完成/g,'Recovery finished'],
+ [/本次优化/g,'Optimization'],[/专注结束/g,'Focus ended'],[/原已生效/g,'Already active'],
+ [/请求核对插电性能偏好，保留 CPU 频率上限与加速模式。/g,'Checking AC performance preference. CPU limits and boost mode preserved.'],
+ [/仅检查可让出的后台资源，保留 CPU 与游戏画质设置。/g,'Checking background load only. CPU and game graphics settings preserved.'],
+ [/CPU 性能偏好/g,'CPU preference'],[/防休眠/g,'Sleep prevention'],[/未应用/g,'Skipped'],[/已应用/g,'Applied'],
   [/^复测中 (\d+) 秒$/, 'Retesting $1s'],
   [/^采样中\s+(\d+)\s*s$/, 'Sampling $1s'],
   [/^前台已采集 (\d+) 秒$/, 'Foreground captured $1s'],
@@ -364,6 +384,7 @@ export function localizeData(raw,lang){
   }
   return {
     ...raw,
+    decision:raw.decision&&{...raw.decision,state:t(raw.decision.state),metrics:t(raw.decision.metrics),lines:raw.decision.lines.map(t)},
     labels,
     status:t(raw.status),
     banner:t(raw.banner),
