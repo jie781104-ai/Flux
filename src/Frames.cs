@@ -67,9 +67,44 @@ class Capture {
         return old!=null&&ends[column]-starts[column]==old.Length&&String.CompareOrdinal(line,starts[column],old,0,old.Length)==0;
     }
     string Cell(string line,int col){return line.Substring(starts[col],ends[col]-starts[col]);}
+    // Fast paths for PresentMon's ASCII QPC and fixed-decimal timings.
+    // Keep the framework parser for signs, scientific notation and unusually precise inputs.
+    bool TimeStamp(string text,out long ticks){
+        int a=starts[q],b=ends[q];ticks=0;
+        if(b<=a||b-a>18)return long.TryParse(Cell(text,q),out ticks);
+        for(int i=a;i<b;i++){
+            int d=text[i]-'0';
+            if((uint)d>9)return long.TryParse(Cell(text,q),out ticks);
+            ticks=ticks*10+d;
+        }
+        return true;
+    }
+    bool Millis(string text,out double value){
+        int a=starts[m],b=ends[m],places=0;
+        if(b>a&&b-a<=10){
+            bool dot=false;long v=0;
+            for(int i=a;i<b;i++){
+                if(!dot&&text[i]=='.'){dot=true;continue;}
+                int d=text[i]-'0';
+                if((uint)d>9)goto fallback;
+                v=v*10+d;
+                if(dot&&++places>3)goto fallback;
+            }
+            value=v/(places==0?1.0:places==1?10.0:places==2?100.0:1000.0);
+            return true;
+        }
+        fallback:
+        return Double.TryParse(Cell(text,m),NumberStyles.Float,CultureInfo.InvariantCulture,out value);
+    }
+    bool UnknownMode(string text){
+        int a=starts[mode],b=ends[mode];
+        while(a<b&&Char.IsWhiteSpace(text[a]))a++;
+        while(b>a&&Char.IsWhiteSpace(text[b-1]))b--;
+        return b-a==7&&String.Compare(text,a,"Unknown",0,7,StringComparison.OrdinalIgnoreCase)==0;
+    }
     public void Parse(string line) {
         if(String.IsNullOrEmpty(line))return;
-        if(line.IndexOf("MsBetweenPresents",StringComparison.OrdinalIgnoreCase)>=0) {
+        if((starts==null||line[0]=='A'||line[0]=='a'||Char.IsWhiteSpace(line[0]))&&line.IndexOf("MsBetweenPresents",StringComparison.OrdinalIgnoreCase)>=0) {
             var fields=line.Split(',').Select(x=>x.Trim().ToLowerInvariant()).ToList();
             q=fields.IndexOf("qpctime");m=fields.IndexOf("msbetweenpresents");
             c=fields.IndexOf("swapchainaddress");id=fields.IndexOf("processid");drop=fields.IndexOf("dropped");mode=fields.IndexOf("presentmode");
@@ -83,10 +118,10 @@ class Capture {
         }
         if(columns<=Math.Max(Math.Max(q,m),Math.Max(c,id)))return;
         long t;double ms;
-        if(!long.TryParse(Cell(line,q),out t)||!Double.TryParse(Cell(line,m),NumberStyles.Float,CultureInfo.InvariantCulture,out ms)||ms<=0||Double.IsInfinity(ms)||Double.IsNaN(ms))return;
+        if(!TimeStamp(line,out t)||!Millis(line,out ms)||ms<=0||Double.IsInfinity(ms)||Double.IsNaN(ms))return;
         Interlocked.Increment(ref Parsed);
         int flag=-1;
-        if(drop>=0&&drop<columns&&(mode<0||mode>=columns||!Cell(line,mode).Trim().Equals("Unknown",StringComparison.OrdinalIgnoreCase))){
+        if(drop>=0&&drop<columns&&(mode<0||mode>=columns||!UnknownMode(line))){
             flag=SameCell(line,drop,"1")?1:SameCell(line,drop,"0")?0:-1;
         }
         if(!SameCell(line,id,chainId)||!SameCell(line,c,chainAddress)){
@@ -127,7 +162,15 @@ class Capture {
     public void EndTracking(){if(tracking!=null)tracking.Dispose();}
     public static List<Frame> InGame(List<Frame> raw,List<Tuple<long,long>> spans){
         long hz=Stopwatch.Frequency;
-        return raw.Where(f=>spans.Any(window=>f.Tick-(long)(f.Ms*hz/1000.0)>=window.Item1+hz/2&&f.Tick<=window.Item2)).ToList();
+        var kept=new List<Frame>(raw.Count);
+        foreach(var frame in raw){
+            long begin=frame.Tick-(long)(frame.Ms*hz/1000.0);
+            for(int i=spans.Count-1;i>=0;i--){
+                var span=spans[i];
+                if(begin>=span.Item1+hz/2&&frame.Tick<=span.Item2){kept.Add(frame);break;}
+            }
+        }
+        return kept;
     }
     // Drain only complete foreground intervals. Keep the final 250 ms for the next poll.
     public List<Frame> Drain(bool final){

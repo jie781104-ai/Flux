@@ -146,6 +146,7 @@ partial class Desktop {
     string wifiLink="";
     async void CheckWireless(){
         if(testingWifi||closing)return;
+        if(QuietMatch){Note(englishUI?"End network comparison first.":"网络对照中，结束后可检测。");return;}
         testingWifi=true;repairResult="";nextWifi=DateTime.UtcNow.AddMinutes(3);
         Publish();
         var origin=wifiLink;
@@ -163,6 +164,7 @@ partial class Desktop {
         }
         if(s.Target==""||(!s.Wifi&&s.Id!="")){wifiSuspect=false;misses=0;return;}
         misses=s.Net<0&&s.Alt<0?Math.Min(4,misses+1):0;
+        if(s.Game||extreme){wifiSuspect=misses>=3;return;}
         if(!checkingNlm&&DateTime.UtcNow>=nextNlm){
             checkingNlm=true;nextNlm=DateTime.UtcNow.AddSeconds(8);
             var only=await Task.Run(()=>Wireless.LocalOnly());checkingNlm=false;
@@ -170,7 +172,7 @@ partial class Desktop {
             wifiLocal=only;
         }
         wifiSuspect=wifiLocal||misses>=3;
-        if(wifiAuto&&wifiSuspect&&DateTime.UtcNow>=nextWifi)CheckWireless();
+        if(wifiAuto&&!s.Game&&!extreme&&wifiSuspect&&DateTime.UtcNow>=nextWifi)CheckWireless();
     }
 }
 }

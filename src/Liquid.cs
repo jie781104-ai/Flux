@@ -22,8 +22,8 @@ partial class Desktop {
     List<Finding> detected=new List<Finding>();
     List<object> checks=new List<object>();
     readonly JavaScriptSerializer serializer=new JavaScriptSerializer();
-    readonly string[] optionNames={"auto","yield","limit","sync","fast","wifi","game","dvr","both","extra"};
-    CheckBox[] Options {get{return new[]{auto,yieldApps,smartLimit,allowSync,fast,wireless,gaming,dvr,limitOnOptimize,extra};}}
+    readonly string[] optionNames={"auto","yield","limit","sync","fast","wifi","game","dvr","both","extra","quietNet"};
+    CheckBox[] Options {get{return new[]{auto,yieldApps,smartLimit,allowSync,fast,wireless,gaming,dvr,limitOnOptimize,extra,quietNet};}}
     void AttachLiquid(){
         W.Title="Flux  ·  "+(ReadOnlyMode?"只读预览":"游戏性能中心");
         W.MinWidth=Math.Min(W.MinWidth,740);
@@ -134,7 +134,11 @@ partial class Desktop {
         if(ReadOnlyMode&&p[0]!="option"&&p[0]!="app"){Tell("当前为只读预览","退出正在运行的其他版本后，打开新版 Flux.exe 即可使用此操作。");return;}
         if(finishing)return;
         switch(p[0]){
-            case "option":if(i>=0&&i<optionNames.Length&&Options[i].IsEnabled&&p.Length==3){
+            case "feedbackChoice":if(p.Length==3)ResolvePrompt(p[2],i);break;
+            case "option":if(i==0&&p.Length==3&&p[2]=="1"&&!ReadOnlyMode&&!demo&&NeedsDecision()){
+                feedbackPrompt="auto";break;
+            }
+            if(i>=0&&i<optionNames.Length&&Options[i].IsEnabled&&p.Length==3){
                 Options[i].IsChecked=p[2]=="1";RefreshRecommendDetails();
                 if(!session.Active&&lastScan!=DateTime.MinValue)batchResult.Text=PlanLabel();
             }break;
@@ -146,7 +150,7 @@ partial class Desktop {
             case "report":Click(reports);break;
             case "memory":Click(purgeBtn);break;
             case "network":Click(networkOptimize);break;
-            case "dns":Click(dnsButton);break;
+            case "dns":if(QuietMatch)Note(englishUI?"DNS testing is paused during network comparison.":"网络对照中，暂停 DNS 测速。");else Click(dnsButton);break;
             case "limit":Click(limitButton);break;
             case "optimize":Click(optimize);break;
             case "pause":Click(pauseSelectedBtn);break;
@@ -188,7 +192,7 @@ partial class Desktop {
                 {"hidden",selectHidden},{"pause",pauseSelectedBtn},{"resume",unpause},{"closeApps",clean},{"trial",startTrial},{"update",updateBtn}
             };
             var data=new {
-                matchStats,reportRevision,sharing=ShareState(),page,wirelessReport,testingWifi,wifiSuspect,wifiAuto,repairingWifi,repairResult,version=Updater.CurrentVersion,repo=Updater.GetRepo(),readOnly=ReadOnlyMode,fullscreen,admin=Session.Admin,ac=Power.AC,extreme,finishing,active=session.Active,netOnly,
+                matchStats,reportRevision,sharing=ShareState(),quietMatch=QuietMatch,page,wirelessReport,testingWifi,wifiSuspect,wifiAuto,repairingWifi,repairResult,version=Updater.CurrentVersion,repo=Updater.GetRepo(),readOnly=ReadOnlyMode,fullscreen,admin=Session.Admin,ac=Power.AC,extreme,finishing,active=session.Active,netOnly,
                 incomplete=session.Incomplete||(run!=null&&guardState.Text.Contains("无法")), guardGranted=run!=null&&run.Authorized, guardFailed=run!=null&&(run.Warn||run.Stopped),
                 elapsed=run==null?0:Math.Max(0,(int)(DateTime.Now-run.Start).TotalSeconds),
                 clockMs=now.Tick*1000.0/System.Diagnostics.Stopwatch.Frequency,

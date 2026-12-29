@@ -84,8 +84,9 @@ partial class Desktop {
         busy=true;
         try{
             var targetNow=target;
-            var s=await Task.Run(()=>sensor.Read(targetNow));
-            if(closing||targetNow!=target)return;
+            bool quiet=QuietMatch;
+            var s=await Task.Run(()=>sensor.Read(quiet?"":targetNow));
+            if(closing||targetNow!=target||quiet!=QuietMatch)return;
             if(limit!=null&&!starting&&!limit.Active){
                 limitInfo.Text=limit.ExitCode==0?"临时上传策略已撤销。":"策略未运行或撤销未确认。若仍限速，请重启 Windows 以清除临时策略。";
                 limit=null;limitApp.IsEnabled=true;limitButton.Content="临时限速";
@@ -103,8 +104,8 @@ partial class Desktop {
             }
             if(s.Game){
                 absent=null;
-                if(session.Active){session.Seen=true;if(netOnly&&auto.IsChecked==true&&!blockAuto)Extreme();}
-                else if(!ReadOnlyMode&&auto.IsChecked==true&&!blockAuto&&!Session.Pending&&trial==null)Extreme();
+                if(session.Active){session.Seen=true;if(netOnly&&auto.IsChecked==true&&!blockAuto)BeginUltimate(true);}
+                else if(!ReadOnlyMode&&auto.IsChecked==true&&!blockAuto&&!Session.Pending&&trial==null)BeginUltimate(true);
                 if(recordPending&&capture==null){recordPending=false;_Record();}
             }else{
                 blockAuto=false;
@@ -240,7 +241,7 @@ partial class Desktop {
         limitInfo.Text=netGuard.Text;
         var recentGame=log.During.Skip(Math.Max(0,log.During.Count-60)).ToList();
         if(log.Trace.Bins.Count>0){
-            log.Trace.Profile=log.Authorized&&!log.Warn?"extreme":"partial";log.Trace.Hint=GameLoad.Explain(log.During);previousTrace=log.Trace;CacheStudy(log.Trace,"game");PresentStudy(log.Trace,true);ShareFinished(log);
+            log.Trace.Profile=log.Authorized&&!log.Warn&&!session.Incomplete?(log.Quiet?"isolated":"extreme"):"partial";log.Trace.Hint=GameLoad.Explain(log.During);previousTrace=log.Trace;CacheStudy(log.Trace,"game");PresentStudy(log.Trace,true);ShareFinished(log);
         }
         if(log.Frames.Count>0){
             recent=recentGame;

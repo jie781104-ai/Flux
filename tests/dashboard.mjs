@@ -9,9 +9,11 @@ try{
  const errors=[]
  page.on('pageerror',e=>errors.push(e.message))
  const rows=local()
+ const synthetic=Array.from({length:12},(_,i)=>({version:i<6?'9.0.0':'9.1.0',kind:'manual',note:'',scene:'ranked',problem:'skills',outcome:'same',hardware:{gpu:'<GPU>',cpu:'Test CPU'},stats:{mode:'extreme',seconds:70,fps:200,low:i<6?150:118,severe:3,events:[{clue:'gpu'}]}}))
  await page.route('**/*',route=>{
    if(route.request().url()==='http://127.0.0.1:33572/')return route.fulfill({contentType:'text/html;charset=utf-8',body:html})
    if(route.request().url().endsWith('/local'))return route.fulfill({json:{rows,connected:false}})
+   if(route.request().url().endsWith('/cloud'))return route.fulfill({json:{rows:synthetic,connected:true}})
    return route.abort()
  })
  await page.goto('http://127.0.0.1:33572/#test')
@@ -22,6 +24,19 @@ try{
  await page.getByText('技能爆发',{exact:true}).last().waitFor({state:'visible',timeout:4000})
  assert.equal(await page.locator('img').count(),0)
  assert.equal(await page.locator('tr[data-k]').count(),1)
+ await page.locator('#remote').click()
+ await page.getByText(/下降 21.3%/).waitFor({timeout:4500})
+ assert.equal(await page.locator('#clues tbody td').nth(1).textContent(),'12')
+ assert.equal(await page.locator('#gpurank tbody td').first().textContent(),'<GPU>')
+ await page.locator('#version').selectOption('9.1.0')
+ assert.equal(await page.locator('tr[data-k]').count(),6)
+ assert.equal(await page.locator('#alerts .warning').count(),0)
+ await page.locator('#clear').click()
+ synthetic[0].hardware.cpu='Different CPU';synthetic[1].stats.seconds=15
+ await page.locator('#refresh').click()
+ await page.locator('#eligible').getByText(/11 \/ 12/).waitFor({timeout:4000})
+ assert.equal(await page.locator('#alerts .warning').count(),0)
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
  assert.deepEqual(errors,[])
  console.log('Dashboard passes replay, import and HTML escaping tests')
 }finally{await browser.close()}

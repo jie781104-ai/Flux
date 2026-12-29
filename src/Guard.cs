@@ -21,7 +21,7 @@ sealed class Guard {
         try{if(value)congested.Set();else congested.Reset();}catch(ObjectDisposedException){}
     }
     volatile bool ended;
-    public bool AllowYield;
+    public bool AllowYield,QuietNetwork;
     public Task<int> Job;
     public void Begin(Action<string> receive,bool throttle,int forced,bool cpu){
         stop=new EventWaitHandle(false,EventResetMode.ManualReset,"Local\\FluxGStop"+key);
@@ -36,7 +36,7 @@ sealed class Guard {
             using(var pipe=new NamedPipeServerStream("FluxGuard"+key,PipeDirection.In,1,PipeTransmissionMode.Byte,PipeOptions.Asynchronous)){
                 var waiting=pipe.BeginWaitForConnection(null,null);
                 if(ended)return 0;
-                var args="--guard "+me.Id+" "+key+" "+(throttle?1:0)+" "+forced+" "+(cpu?1:0)+" "+(AllowYield?1:0);
+                var args="--guard "+me.Id+" "+key+" "+(throttle?1:0)+" "+forced+" "+(cpu?1:0)+" "+(AllowYield?1:0)+" "+(QuietNetwork?1:0);
                 var info=new ProcessStartInfo(me.MainModule.FileName,args){UseShellExecute=true,WindowStyle=ProcessWindowStyle.Hidden,Verb="runas"};
                 using(var child=Process.Start(info)){
                     if(child==null)return 2;
@@ -58,7 +58,7 @@ sealed class Guard {
     }
     public static int Serve(string[] args){
         int pid,forced;Guid token;
-        if(!Session.Admin||args.Length!=7||!int.TryParse(args[1],out pid)||!Guid.TryParseExact(args[2],"N",out token)
+        if(!Session.Admin||args.Length!=8||!int.TryParse(args[1],out pid)||!Guid.TryParseExact(args[2],"N",out token)
             ||!int.TryParse(args[4],out forced)||forced < -1||forced>=GameQos.Allowed.Length)return 2;
         try{
             using(var parent=Process.GetProcessById(pid))
@@ -72,7 +72,7 @@ sealed class Guard {
                 using(var writer=new StreamWriter(pipe)){
                     writer.AutoFlush=true;
                     if(stop.WaitOne(0))return 0;
-                    return Monitor(parent,stop,risk,calm,writer,args[3]=="1",forced,args[5]=="1",args[6]=="1");
+                    return Monitor(parent,stop,risk,calm,writer,args[3]=="1",forced,args[5]=="1",args[6]=="1",args[7]=="1");
                 }
             }
         }catch{return 3;}
@@ -88,7 +88,8 @@ sealed class Guard {
             begin=i;
         }
     }
-    static int Monitor(Process owner,EventWaitHandle stop,EventWaitHandle risk,EventWaitHandle calm,StreamWriter output,bool throttle,int forced,bool cpuEnabled,bool allowYield){
+    static int Monitor(Process owner,EventWaitHandle stop,EventWaitHandle risk,EventWaitHandle calm,StreamWriter output,bool throttle,int forced,bool cpuEnabled,bool allowYield,bool quiet){
+        if(quiet){forced=-1;throttle=false;}
         var yield=new YieldGroup();int iteration=0;
         var meter=new NetworkMeter();var cpu=new CpuBoost();var qos=new GameQos();
         bool net=false,seen=false,good=true;
@@ -97,7 +98,8 @@ sealed class Guard {
         try{
             output.WriteLine("A|管理员已授权");
             if(cpuEnabled)try{output.WriteLine("C|"+cpu.Apply());}catch{output.WriteLine("C|处理器策略不可用");}
-            try{meter.Start();net=true;output.WriteLine("N|应用流量监测中");}
+            if(quiet)output.WriteLine("N|网络对照中，已暂停应用流量监测和上传保护");
+            else try{meter.Start();net=true;output.WriteLine("N|应用流量监测中");}
             catch(Exception ex){output.WriteLine("N|无法统计应用流量  "+ex.Message);}
             var tick=Stopwatch.StartNew();
             while(!owner.HasExited&&!stop.WaitOne(0)){

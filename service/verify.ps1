@@ -10,7 +10,7 @@ if($code -ne 401){throw 'Not private'}
 $null=Invoke-RestMethod "$url/admin" -Headers $headers -MaximumRedirection 0
 $token=[Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)).ToLowerInvariant()
 $fixture="QA synthetic "+[Guid]::NewGuid().ToString('N')
-$report=@{version='9.0.0';kind='manual';scene='ranked';outcome='same';problem='skills';note=$fixture;at=-1;hardware=$null;stats=$null;consent=0}
+$report=@{version='9.1.0';kind='manual';scene='ranked';outcome='same';problem='warp';note=$fixture;at=-1;hardware=$null;stats=$null;consent=0}
 function Send-Fixture([string]$path,$payload){
  Invoke-WebRequest -Uri "$url/$path" -Method Post -ContentType 'application/json; charset=utf-8' -Body ($payload|ConvertTo-Json -Depth 8 -Compress) -MaximumRedirection 0 -SkipHttpErrorCheck
 }

@@ -20,6 +20,33 @@ static class Pacing{
  public static void Main(){
    for(int i=0;i<5;i++)Benchmark();
 #if NINE
+   var read=new Capture();
+   read.Parse("Application,ProcessID,SwapChainAddress,Runtime,SyncInterval,PresentFlags,AllowsTearing,PresentMode,Dropped,QPCTime,MsBetweenPresents");
+   var reference=new List<double>();
+   for(int i=1;i<=4000;i++){
+      var val=(i*37%9999+1)/1000.0;
+      string ms=val.ToString("F3",System.Globalization.CultureInfo.InvariantCulture);
+      reference.Add(double.Parse(ms,System.Globalization.CultureInfo.InvariantCulture));
+      read.Parse("VALORANT-Win64-Shipping.exe,1,123,DXGI,0,0,0,"+(i%2==0?"Unknown":"Flip")+",0,"+(900000000000L+i)+","+ms);
+   }
+   read.Parse("game,1,123,DXGI,0,0,0,Flip,1,900000004001,1.23e-1");reference.Add(0.123);
+   foreach(var bad in new[]{"-1","NaN","Infinity",".","1.2.3","0","", "bad"})
+       read.Parse("game,1,123,DXGI,0,0,0,Flip,0,900000004002,"+bad);
+   var parsed=read.Report().Main;
+   Require(parsed.Select(x=>x.Ms).SequenceEqual(reference)&&parsed[0].Dropped==0&&parsed[1].Dropped==-1&&parsed.Last().Dropped==1&&parsed.Last().Tick==900000004001L,"timing parity");
+   var traffic=new List<Flow>{new Flow{App="steam",Up=8}};
+   var qos=new GameQos();
+   for(int i=0;i<8;i++)Require(qos.Detect(traffic,false)==-1,"no policy on healthy connection");
+   Require(qos.Detect(traffic,true)==0,"sustained transfer plus pressure");
+   Require(new GameQos().Detect(traffic,true)==-1,"one sample");
+   var missing=new List<Sample>();
+   for(int i=0;i<32;i++)missing.Add(new Sample{Id="wlan",Gateway="g",Target="p",Wifi=true,Net=-1,Alt=-1,Lan=i<2?-1:3});
+   var network=new PacketHealth(missing);
+   Require(network.Common==32&&network.Local==2&&!network.Message.Contains("优先对比网线"),"mixed probe misses");
+   foreach(var row in missing)row.Target="";
+   Require(!new LinkWatch(missing).Pressure&&new PacketHealth(missing).Common==0,"paused");
+   Require(new PlayLog{Quiet=true}.Network().Contains("未计算丢包率"),"paused receipt");
+   Console.WriteLine("4001 frame timings, parser rejection, healthy traffic, congestion gate and missing-probe cases PASS");
    var f=new List<Frame>{new Frame{Ms=3.5,Tick=1},new Frame{Ms=49.125,Tick=2,Dropped=1},new Frame{Ms=2.111,Tick=3,Dropped=0}};
    Require(FrameBatch.Encode(f,0,3)=="F|3|3500,49125,2111|?10","encoding");
    Require(FrameBatch.Parse("1,,3",3)==null&&FrameBatch.Parse("3500,49125,2111",3).SequenceEqual(new[]{3500,49125,2111}),"batch");

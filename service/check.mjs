@@ -16,6 +16,11 @@ async function call(path,obj,key){
 }
 const token='a'.repeat(64),report={version:'9.0.0',kind:'manual',scene:'ranked',outcome:'same',problem:'skills',note:'test',at:65,hardware:null,stats:{fps:220,low:120,tail:80,worst:64,seconds:120,p95:14,jitter:3,missing:0,cap:200,severe:2,frames:26400,probes:120,mode:'extreme',events:[{at:65,slow:2,seconds:3,fps:190,worst:64,hot:75,gpu:98,free:6,temp:70,wan:10,lan:1,thermal:false,clue:'gpu'}]},consent:1}
 const post=r=>call('report',{token,report:r})
+for(const problem of ['warp','ping']){
+ const fixture={...report,problem,stats:{...report.stats,mode:'isolated',probes:0,p95:-1,jitter:-1,missing:-1}}
+ assert.equal((await post(fixture)).status,200)
+ assert.equal((await call('withdraw',{token})).status,200)
+}
 const rows=async()=>await (await call('admin',null,env.ADMIN)).json()
 assert.equal((await call('admin')).status,401)
 assert.equal((await call('admin',null,'invalid')).status,401)

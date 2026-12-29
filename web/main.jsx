@@ -1,4 +1,4 @@
-import {Fight,FeedbackBox} from './field'
+import {Fight,FeedbackBox,FirstShare,MatchTag} from './field'
 import {useDeferredValue,useRef,useState,useEffect,useLayoutEffect,useMemo} from 'react'
 import {createRoot} from 'react-dom/client'
 import {useInsertionEffect,memo} from 'react'
@@ -164,7 +164,7 @@ function NetworkHead({d,open,ask,lang}){
  const en=lang==='en'
  return <>
    <div className="dashboard"><section className="hero">
-     <div className="eyebrow"><Wifi size={17}/>{d.wifi?'Wi-Fi':d.adapter||(en?'Network':'网络连接')}<span/>{d.node===4?(en?'Probes Paused':'已暂停探测'):d.ping?d.link:(en?'Awaiting Samples':'等待网络样本')}</div>
+     <div className="eyebrow"><Wifi size={17}/>{d.wifi?'Wi-Fi':d.adapter||(en?'Network':'网络连接')}<span/>{d.quietMatch?(en?'Network comparison · probes off':'网络对照 · 已暂停探测'):d.node===4?(en?'Probes Paused':'已暂停探测'):d.ping?d.link:(en?'Awaiting Samples':'等待网络样本')}</div>
      <h1>{en?'Network Stability':'网络稳定性'}</h1>
      <Droplet icon={Wifi} label={en?'Network Tools':'网络工具'} act={e=>open('probe',e)}/>
      <div className="actions">
@@ -183,7 +183,8 @@ function NetworkDetails({d,open,lang}){
    {d.ping&&<Line title={d.link} detail={d.metrics+'\n'+d.advice}/>}
    {(d.network||d.netOnly)&&<Line title={en?'Session Optimization':'本次优化'} detail={d.network}/>}
    <Line title={en?'App Traffic Ranking':'应用流量排行'} detail={d.guard}><Button onClick={e=>open('ranking',e)}>{en?'View':'查看'}</Button></Line></div>
-   <Loss d={d} lang={lang}/>
+   {!d.quietMatch&&<Loss d={d} lang={lang}/>}
+   <div className="panel"><Line title={en?'Rubber-banding with normal ping?':'Ping 正常，移动却瞬移？'} detail={en?'Check in-game RTT jitter, incoming/outgoing loss and frame time together. Compare the same server with Network comparison in Focus settings. Flux cannot read server corrections.':'对照游戏内的 RTT 抖动、收发丢包和帧时间。可在闪电面板开启「网络对照模式」，同区服复测。公网 Ping 不能判定服务器位置修正。'}><Button onClick={e=>open('focus',e)}>{en?'Focus settings':'专注设置'}</Button></Line></div>
    <div className="panel"><h3>{en?'Network Tools':'网络工具'}</h3><Probe d={d} en={en}/></div>
  </>
 }
@@ -293,7 +294,8 @@ function Panel({id,d,ask,pref,change,lang,changeLang,commit,tone,selectTone,line
   <FocusAction d={d} commit={commit} en={en}/>
   {o('auto',en?'Auto-Start on Game Launch':'游戏启动时自动开启',en?'Activates while Flux is running; auto-restores after game exit.':'Flux 运行时生效，退出游戏后自动恢复。')}
   {o('yield',en?'Background CPU Yield':'后台让出处理器',en?'Lowers CPU priority of busy launcher helper processes during gameplay.':'降低高占用启动器辅助进程的优先级。')}
-  {o('limit',en?'Smart Upload Guard':'智能上传保护',en?'Requires UAC; dynamically caps known downloaders hogging outbound bandwidth.':'需要管理员授权，仅限制持续抢占上传的已知下载器。')}
+  {o('quietNet',en?'Network comparison':'网络对照模式',en?'Keep frame optimization. Pause Flux probes, app traffic monitoring, Wi-Fi changes and upload limits during Extreme Mode. Compare in-game RTT and jitter.':'保留帧率优化，极限模式期间暂停主动探测、应用流量监测、无线调整和上传限速。可对比游戏内延迟与抖动。')}
+  {!d.options.quietNet.value&&o('limit',en?'Smart Upload Guard':'智能上传保护',en?'Only caps known uploaders during correlated congestion. Requires UAC.':'仅在上传与双节点异常重合时限制持续抢上传的已知下载器，需管理员权限。')}
   {o('sync',en?'Pause Sync Clients in Match':'对局中暂停同步',en?'Suspends windowless OneDrive & Phone Link during match; resumes on exit.':'仅暂停无窗口的 OneDrive 与手机连接，退游恢复。')}
   <h4>{en?'Light Focus':'轻量专注'}</h4>
   {o('fast',en?'AC Best Performance Power':'插电时优先性能')}{o('wifi',en?'Minimize Wi-Fi Power Saving':'降低 Wi-Fi 省电干预')}{o('game',en?'Enable Windows Game Mode':'启用 Windows 游戏模式')}{o('dvr',en?'Disable Background Game DVR':'临时关闭游戏录制')}
@@ -315,9 +317,10 @@ function Panel({id,d,ask,pref,change,lang,changeLang,commit,tone,selectTone,line
   <Line title={en?'Full Screen':'全屏显示'} detail={en?'Press F11 to toggle, Esc to exit':'F11 切换，Esc 退出'}><Switch aria-label={en?'Full Screen':'全屏显示'} checked={d.fullscreen} onCheckedChange={()=>send('full')}/></Line>
   <Line title={en?'Privileges':'权限'} detail={d.admin?(en?'Running as Administrator':'以管理员身份运行'):(en?'Running as standard user.':'当前以普通用户身份运行。')}>{!d.admin&&<Cmd d={d} id="admin">{en?'Relaunch as Admin':'管理员重启'}</Cmd>}</Line>
   <Line title={en?'Software Update':'检查更新'} detail={d.repo?d.update:(en?'Local preview · public releases pending':'本地体验版 · 暂未连接公开发布渠道')}><Cmd d={d} id="update"/></Line>
+  {d.sharing?.endpoint&&!d.sharing.undecided&&<Line title={en?'Automatic match feedback':'赛后自动反馈'} detail={d.sharing.automatic?(en?'On · Turn off to cancel pending summaries.':'已开启 · 关闭后取消待发送的摘要。'):(en?'Off · Stays off until you choose to re-enable.':'已关闭 · 开启极限模式也不会重新打开。')}><Switch aria-label={en?'Automatic match feedback':'赛后自动反馈'} checked={d.sharing.automatic} disabled={d.readOnly} onCheckedChange={v=>{if(!v)send('share:{"action":"disable"}');else ask('enableFeedback')}}/></Line>}
   <FeedbackBox d={d} en={en} send={send}/>
   <Line title={en?'Restore Snapshot':'恢复快照'} detail={d.pending?(en?'Pending temporary settings detected.':'检测到待恢复的设置。'):d.active?(en?'End active session and revert temporary tweaks.':'结束当前会话并还原临时设置。'):(en?'No pending temporary changes.':'当前没有待恢复的更改。')}><Cmd d={d} id="restore" disabled={!d.active&&!d.pending}>{en?'Restore Now':'立即恢复'}</Cmd></Line>
-  <p>Flux Liquid {d.version||'9.0.0'}　·　Windows x64　·　Glisse</p></>
+  <p>Flux Liquid {d.version||'9.1.0'}　·　Windows x64　·　Glisse</p></>
  if(id==='ranking')return <><Line title={en?'Live Upload':'实时上传'} detail={d.topUp||(en?'Start Extreme Mode to inspect app flows.':'等待极限模式开始采样。')}/><Line title={en?'Live Download':'实时下载'} detail={d.topDown||(en?'Start Extreme Mode to inspect app flows.':'等待极限模式开始采样。')}/><p>{d.guard} {d.policy}</p><Line title={en?'NIC Download':'网卡下载'} detail={d.down}/><Line title={en?'NIC Upload':'网卡上传'} detail={d.up}/></>
  if(id==='probe')return <Probe d={d} en={en}/>
  if(id==='trial')return <>
@@ -330,11 +333,13 @@ function Panel({id,d,ask,pref,change,lang,changeLang,commit,tone,selectTone,line
  if(id==='background')return <Background d={d} en={en}/>
 }
 const promptsZh={
+ enableFeedback:['重新开启赛后自动反馈？','从下次极限模式起，退游后经 Cloudflare 向 Flux 维护者发送版本、硬件与驱动、显示参数、帧率、卡顿和网络探测摘要。保留 30 天，可随时关闭或在原电脑撤回。'],
  extreme:['开启极限模式？','将临时调整供电与游戏录制，启动前台测帧和后台保护。增强功能需要 Windows 授权，退游后恢复。'],
  network:['应用网络优化？','按当前设置调整插电无线策略，并在样本充足时比较前后 30 秒表现。'],
  memory:['整理内存？','将压缩后台进程工作集，重新使用应用时可能需要重新载入数据。']
 }
 const promptsEn={
+ enableFeedback:['Enable automatic reports again?','After future Extreme sessions Flux will send its version, hardware, driver, display, frame, stutter and network summaries via Cloudflare to the maintainer. Reports expire after 30 days. Disable or withdraw on this PC.'],
  extreme:['Start Extreme Mode?','Temporarily optimizes power, timer & Game DVR, starts foreground FPS tracking and background protection. Full boost requires UAC; auto-restores after game exit.'],
  network:['Optimize Network?','Applies maximum AC Wi-Fi performance policy and compares 30-second latency before and after when sufficient samples exist.'],
  memory:['Purge Physical RAM?','Trims background process working sets to reclaim free memory immediately.']
@@ -453,8 +458,8 @@ function App(){
  const tabs=(en?navEn:navZh).map((label,i)=>{const Icon=navIcons[i];return {value:String(i),label,icon:<Icon/>}})
  const nameMap=en?nameMapEn:nameMapZh
  const prompts=en?promptsEn:promptsZh
- const props={d,open,go,theme:theme+'-'+tone,lang,tone,ask:setDialog},Page=[Dashboard,Dashboard,Scan,Review][displayed]
- function commit(id){setPanel('');send(id)}
+ const props={d,open,go,theme:theme+'-'+tone,lang,tone,ask:id=>id==='extreme'&&d.sharing?.undecided?commit(id):setDialog(id)},Page=[Dashboard,Dashboard,Scan,Review][displayed]
+ function commit(id){if(id==='enableFeedback'){send('share:{"action":"enable","consent":true}');return}setPanel('');send(id)}
  const footer={
  focus:<>{d.active&&!d.extreme&&d.netOnly&&<Button onClick={()=>commit('restore')}>{en?'Restore Network':'恢复网络设置'}</Button>}<Button variant="filled" onClick={()=>commit('focus')} disabled={d.extreme||d.testing||d.finishing||d.pending}>{d.active&&!d.netOnly?(en?'End Light Focus':'结束轻量专注'):(en?'Start Light Focus':'开启轻量专注')}</Button></>,
  background:<><Cmd d={d} id="pause">{en?'Pause in Game':'仅对局暂停'}</Cmd><Cmd d={d} id="closeApps" disabled={!d.tasks?.length} destructive>{en?'Close Selected':'关闭所选'}</Cmd></>,
@@ -489,12 +494,13 @@ function App(){
      <div className="quick" data-state={rawState}><Button size="lg" aria-label={(en?'Focus Settings, ':'专注设置，')+dispState} title={(en?'Extreme Mode · ':'极限模式 · ')+dispState}
        icon={<Zap fill={d.extreme&&d.active?'currentColor':'none'}/>} onClick={e=>open('focus',e)}/><i aria-hidden="true"/></div>
    </nav>
-   {d.banner?<Glass className="notice" style={{borderRadius:23}} role="status"><div><b>{d.banner}</b><p>{d.body}</p></div><button className="jump" aria-label={en?'Dismiss':'知道了'} onClick={()=>send('dismiss')}><X size={18}/></button></Glass>:localizedToast&&<div className="toast" role="status">{localizedToast}</div>}
+   {d.sharing?.prompt&&<FirstShare key={d.sharing.prompt} source={d.sharing.prompt} en={en} send={send}/>}
+   {d.sharing?.pendingReport>=0&&!(d.banner&&d.caution)&&!panel&&!dialog?<MatchTag key={d.sharing.pendingReport} d={d} en={en}/>:d.banner?<Glass className="notice" style={{borderRadius:23}} role="status"><div><b>{d.banner}</b><p>{d.body}</p></div><button className="jump" aria-label={en?'Dismiss':'知道了'} onClick={()=>send('dismiss')}><X size={18}/></button></Glass>:localizedToast&&<div className="toast" role="status">{localizedToast}</div>}
    {['focus','settings'].map(id=><FastPanel key={id} active={panel===id} source={origin} name={id} title={nameMap[id]} en={en} footer={footer[id]} onDismiss={()=>setPanel('')}>{panelContent(id)}</FastPanel>)}
    <Modal ref={modal} open={regular} className="crystalForm" title={nameMap[panel]||'Flux'} onOpenChange={v=>{if(!v)setPanel('')}} footer={footer[panel]}>
      {regular&&<div className="inside">{panelContent(panel)}</div>}
    </Modal>
-   <Dialog open={!!dialog} title={prompts[dialog]?.[0]||'Flux'} description={prompts[dialog]?.[1]+(dialog==='network'&&d.options.both.value?(en?' Also caps outbound upload for '+d.appsList[d.app]+'.':' 同时限制 '+d.appsList[d.app]+' 的上传。'):'')} onOpenChange={v=>{if(!v)setDialog('')}} actions={<><Button onClick={()=>setDialog('')}>{en?'Cancel':'取消'}</Button><Button variant="filled" onClick={()=>{commit(dialog);setDialog('')}}>{en?'Continue':'继续'}</Button></>}/>
+   <Dialog open={!!dialog} title={prompts[dialog]?.[0]||'Flux'} description={prompts[dialog]?.[1]+(dialog==='network'&&d.options.both.value?(en?' Also caps outbound upload for '+d.appsList[d.app]+'.':' 同时限制 '+d.appsList[d.app]+' 的上传。'):'')} onOpenChange={v=>{if(!v)setDialog('')}} actions={<><Button onClick={()=>setDialog('')}>{en?'Cancel':'取消'}</Button><Button variant="filled" onClick={()=>{commit(dialog);setDialog('')}}>{dialog==='enableFeedback'?(en?'Agree & enable':'同意并开启'):(en?'Continue':'继续')}</Button></>}/>
  </div>
 }
 createRoot(document.getElementById('root')).render(<App/>)

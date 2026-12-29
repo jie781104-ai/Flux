@@ -12,13 +12,13 @@ function valid(x){
     !/^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(x.version)||!one(x.kind,'manual auto')||
     !one(x.scene,'unknown ranked practice casual deathmatch custom')||
     !one(x.outcome,'unknown better slight same worse')||
-    !one(x.problem,'unspecified fight skills duel turn late network crash other')||
+    !one(x.problem,'unspecified fight skills duel turn late network warp ping crash other')||
     typeof x.note!=='string'||x.note.length>600||!Number.isInteger(x.at)||!num(x.at,86400))return false
  if(x.kind==='auto'&&(!x.stats||x.note||x.scene!=='unknown'||x.outcome!=='unknown'||x.problem!=='unspecified'||x.at!==-1))return false
  if(x.hardware!==null&&(!fields(x.hardware,'cpu gpu memory display driver')||Object.values(x.hardware).some(v=>typeof v!=='string'||v.length>200)))return false
  const s=x.stats
  if(s===null)return x.at===-1&&x.hardware===null
- if(!fields(s,metrics+' mode events')||!one(s.mode,'unknown extreme baseline custom partial')||
+ if(!fields(s,metrics+' mode events')||!one(s.mode,'unknown extreme isolated baseline custom partial')||
     !metrics.split(' ').every(k=>num(s[k]))||s.frames<1||s.seconds<=0||s.missing>100||!Array.isArray(s.events)||s.events.length>5)return false
  return s.events.every(e=>fields(e,point+' thermal clue')&&typeof e.thermal==='boolean'&&one(e.clue,'heat ram gpu cpu lan wan unknown')&&
     point.split(' ').every(k=>num(e[k]))&&e.at>=0&&e.at<=86400)

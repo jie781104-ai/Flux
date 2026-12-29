@@ -21,7 +21,13 @@ class PacketHealth {
         if(window.Count==0||window.Last().Id==""){Message="等待可用网络";return;}
         var s=window.Last();
         if(s.Target==""){Message="探测已暂停";return;}
-        var live=window.AsEnumerable().Reverse().TakeWhile(x=>x.Link==s.Link).Reverse().Where(x=>x.Alt>=-1).ToArray();
+        int from=window.Count-1;
+        while(from>0){
+            var x=window[from-1];
+            if(x.Id!=s.Id||x.Gateway!=s.Gateway||x.Target!=s.Target)break;
+            from--;
+        }
+        var live=window.Skip(from).Where(x=>x.Alt>=-1).ToArray();
         int n=live.Length,sequence=0;
         foreach(var v in live){
             if(v.Net<0&&v.Alt<0){
@@ -38,8 +44,8 @@ class PacketHealth {
         Status=Pressure?"检测到上传与丢包风险重合":n<8?"采样中":Common>0?"双节点异常":"双节点无同步缺失";
         if(n<8)Message="正在建立基线，至少需要 8 个有效探测周期。";
         else if(!live.Any(x=>x.Net>=0)||!live.Any(x=>x.Alt>=0))Message="有节点一直未回包，可能是 ICMP 受限。建议换探测节点复核。";
-        else if(Local>=2&&lanSeen)Message=s.Wifi?"网关和两个公网节点同时缺失，优先对比网线，排查 Wi-Fi 干扰。":"本地网关和外网同时缺失，检查网线、接口或路由器。";
-        else if(Common>=2&&lanSeen&&Local==0)Message="网关仍有响应，两个公网节点同时缺失，检查上传拥塞或运营商线路。";
+        else if(Local>=2&&Local*2>=Common&&lanSeen)Message=s.Wifi?"网关和两个公网节点同时缺失，优先对比网线，排查 Wi-Fi 干扰。":"本地网关和外网同时缺失，检查网线、接口或路由器。";
+        else if(Common>=2&&lanSeen&&Local*2<Common)Message="多数双节点缺失时网关仍有回应。对照游戏内 RTT 抖动和收发丢包，无法仅凭公网探测定位。";
         else if(Common>0)Message="公网探测有同步缺失，暂不能定位。对照游戏内传入和传出丢包曲线。";
         else if(Errors>0)Message="网卡有错误或丢弃计数增长，请对比其他网络或网线。";
         else if(live.Any(x=>x.Net<0||x.Alt<0))Message="两个公网节点未同时缺失，个别节点可能限速。无需调整游戏路由。";

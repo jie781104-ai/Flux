@@ -47,7 +47,7 @@ sealed class PlayLog {
     public readonly List<Sample> Before=new List<Sample>(),During=new List<Sample>();
     public readonly List<string> Actions=new List<string>();
     public string LastNet="",LastLimit="",Screen="",Device="",Source="",PathSaved="";
-    public bool Warn,Authorized,Stopped,Seen;
+    public bool Warn,Authorized,Stopped,Seen,Quiet;
     public int Transfers,HighDelaySamples,OutageSamples,LinkChanges;
     public string LinkState="";
     public List<Flow> Current=new List<Flow>();
@@ -77,6 +77,8 @@ sealed class PlayLog {
         return String.Format("{0}   网关 P95 {1} ms   公网 P95 {2} ms   抖动 {3} ms   回包 {4}/{5}",end.Adapter,Plot.F(b.P95),Plot.F(a.P95),Plot.F(a.Jitter,"0.0"),a.Good,a.N);
     }
     public string Network(){
+        if(Quiet)return "本局网络对照，主动探测与应用限速已暂停，未计算丢包率。";
+        if(During.Count>0&&During.Last().Target=="")return "主动探测已暂停，未计算丢包率。";
         var final=During.AsEnumerable().Reverse().TakeWhile(x=>x.Link==During.Last().Link).Reverse().ToList();
         var output=new StringBuilder();
         output.AppendLine("启动前    "+Describe(Before));
@@ -131,7 +133,7 @@ sealed class PlayLog {
     }
     public string Text(string recovery){
         var b=new StringBuilder();
-        b.AppendLine("Flux Extreme 6    ·    "+(Seen?"游戏运行报告":"待机记录（未检测到游戏）"));
+        b.AppendLine("Flux "+Updater.CurrentVersion+"    ·    "+(Seen?"游戏运行报告":"待机记录（未检测到游戏）"));
         b.AppendLine(Start.ToString("yyyy-MM-dd HH:mm:ss")+"  —  "+DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
         b.AppendLine(Device);b.AppendLine(Screen);
         b.AppendLine("\n游戏表现");b.AppendLine(Frames.SummaryText());
@@ -153,7 +155,7 @@ sealed class PlayLog {
             b.AppendLine(a.App+"    ↑ "+TrafficPlot.Rate(a.Up)+"    ↓ "+TrafficPlot.Rate(a.Down));
         b.AppendLine("\n执行明细");b.AppendLine(String.Join("\n",Actions));
         b.AppendLine("\n恢复结果");b.AppendLine(recovery);
-        b.AppendLine("— 表示设备未提供读数或样本不足。报告只存储在本机。");
+        b.AppendLine("— 表示设备未提供读数或样本不足。完整报告仅保存在本机。赛后摘要按反馈设置处理。");
         return b.ToString();
     }
     public string Save(string recovery){

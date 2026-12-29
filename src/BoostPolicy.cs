@@ -108,7 +108,8 @@ sealed class GameQos {
             var row=rows.FirstOrDefault(x=>String.Equals(name,x.App,StringComparison.OrdinalIgnoreCase));
             q.Enqueue(row==null?0:row.Up);
             if(q.Count>4)q.Dequeue();
-            if(q.Count==4&&q.Count(v=>v>.2)>=2&&q.Average()>=(loss?.75:2)&&q.Average()>high){
+            // Volume alone is not congestion. Never start a policy process solely for a busy download.
+            if(loss&&q.Count==4&&q.Count(v=>v>.2)>=2&&q.Average()>=.75&&q.Average()>high){
                 match=i;high=q.Average();
             }
         }

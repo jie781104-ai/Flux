@@ -43,10 +43,10 @@ sealed class LinkWatch {
         var now=history.Last();
         if(now.Id==""){State="本地网络断开";Warning=true;Advice="未找到 IPv4 出口。检查连接，恢复后自动重新建立基线。";return;}
         if(now.Target==""){State="主动探测已关闭";Advice="在系统调优中选择公网节点即可恢复分析。";return;}
-        var live=new List<Sample>();long prev=now.Tick;
+        var live=new List<Sample>(Math.Min(90,history.Count));long prev=now.Tick;
         for(int i=history.Count-1;i>=0&&live.Count<90;i--){
             var t=history[i];
-            if(t.Link!=now.Link||t.Alt< -1||prev-t.Tick>4*Stopwatch.Frequency)break;
+            if(t.Id!=now.Id||t.Gateway!=now.Gateway||t.Target!=now.Target||t.Alt< -1||prev-t.Tick>4*Stopwatch.Frequency)break;
             live.Add(t);prev=t.Tick;
         }
         live.Reverse();
