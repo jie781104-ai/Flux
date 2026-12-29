@@ -1,0 +1,28 @@
+name: Publish Flux 9.1.2
+on:
+  push:
+    branches: [distribution/windows-9.1.2]
+permissions: {}
+jobs:
+  release:
+    if: github.repository == 'jie781104-ai/Flux' && github.event.before == 'e2f4566394fe5f4abeeef244a98ab1c914091cc9'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Check the pinned Windows package
+        run: |
+          set -euo pipefail
+          for f in Flux-Setup.exe SHA256SUMS.txt notes.md; do
+            curl --proto '=https' -fsS --retry 3 "https://raw.githubusercontent.com/jie781104-ai/Flux/e2f4566394fe5f4abeeef244a98ab1c914091cc9/release/$f" -o "$f"
+          done
+          echo '77FE073C3FDE4B18E763923927F95DC9F017C12AA2D475BD8284C388B63F0E22  Flux-Setup.exe' | sha256sum --check
+          echo '21AA03305374D5814D1AEC9213B81E7BCCD70D708C8D4DE57900197DA6F56585  SHA256SUMS.txt' | sha256sum --check
+          sha256sum --check SHA256SUMS.txt
+      - name: Release the verified installer at the source commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create v9.1.2 Flux-Setup.exe SHA256SUMS.txt --repo jie781104-ai/Flux --target 103882c91aa45fd3e543d0df619140447658b1f2 --latest --title 'Flux 9.1.2 · Windows x64 · 网络对照与持续低帧回放' --notes-file notes.md
