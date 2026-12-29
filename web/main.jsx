@@ -320,7 +320,7 @@ function Panel({id,d,ask,pref,change,lang,changeLang,commit,tone,selectTone,line
   {d.sharing?.endpoint&&!d.sharing.undecided&&<Line title={en?'Automatic match feedback':'赛后自动反馈'} detail={d.sharing.automatic?(en?'On · Turn off to cancel pending summaries.':'已开启 · 关闭后取消待发送的摘要。'):(en?'Off · Stays off until you choose to re-enable.':'已关闭 · 开启极限模式也不会重新打开。')}><Switch aria-label={en?'Automatic match feedback':'赛后自动反馈'} checked={d.sharing.automatic} disabled={d.readOnly} onCheckedChange={v=>{if(!v)send('share:{"action":"disable"}');else ask('enableFeedback')}}/></Line>}
   <FeedbackBox d={d} en={en} send={send}/>
   <Line title={en?'Restore Snapshot':'恢复快照'} detail={d.pending?(en?'Pending temporary settings detected.':'检测到待恢复的设置。'):d.active?(en?'End active session and revert temporary tweaks.':'结束当前会话并还原临时设置。'):(en?'No pending temporary changes.':'当前没有待恢复的更改。')}><Cmd d={d} id="restore" disabled={!d.active&&!d.pending}>{en?'Restore Now':'立即恢复'}</Cmd></Line>
-  <p>Flux Liquid {d.version||'9.1.0'}　·　Windows x64　·　Glisse</p></>
+  <p>Flux Liquid {d.version||'9.1.1'}　·　Windows x64　·　Glisse</p></>
  if(id==='ranking')return <><Line title={en?'Live Upload':'实时上传'} detail={d.topUp||(en?'Start Extreme Mode to inspect app flows.':'等待极限模式开始采样。')}/><Line title={en?'Live Download':'实时下载'} detail={d.topDown||(en?'Start Extreme Mode to inspect app flows.':'等待极限模式开始采样。')}/><p>{d.guard} {d.policy}</p><Line title={en?'NIC Download':'网卡下载'} detail={d.down}/><Line title={en?'NIC Upload':'网卡上传'} detail={d.up}/></>
  if(id==='probe')return <Probe d={d} en={en}/>
  if(id==='trial')return <>

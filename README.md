@@ -1,4 +1,4 @@
-# Flux 9.1.0 · Windows x64
+# Flux 9.1.1 · Windows x64
 
 把帧率、电脑负载和网络延迟放在同一条时间线上。对局卡顿时，可以逐秒对照电脑和网络发生了什么。
 
@@ -13,6 +13,8 @@
 3. Wi-Fi 已连接却无法访问网页时，选择「概览 → 无线检测」。检测到适用的问题后点「一键修复」。Flux 会先复查，按情况刷新 DNS 缓存或尝试为当前无线网卡续租动态地址，再自动复测。续租可能短暂影响连接。不会改写 DNS 服务器或静态地址。校园网登录需自行在浏览器完成。路由器和运营商故障需要网络管理方处理。
 4. 右下角闪电打开专注面板。「一键开启极限模式」立即生效，「游戏启动时自动开启」控制以后的对局。使用前保存工作，查看优化预览。结束后检查恢复结果。帧率采集主要针对《无畏契约》，部分功能需要管理员权限。
 5. 在「回放 → 实战低帧」点击异常片段查看前后各 10 秒。旧回放没有逐帧分布时，0.1% Low 留空。可在设置或回放的「反馈体验与数据授权」选择场景，导出报告，或在已连接的版本中自愿提交。已接入发布渠道的版本可检查新版并打开发布页。Windows「已安装的应用」可卸载当前版本，个人数据和旧版备份保留。
+
+最小化会将 Flux 收到托盘，继续采样。双击托盘图标或重新打开桌面快捷方式即可还原。需要直接以托盘模式运行时，可用 Flux.exe --tray。
 
 ## 移动瞬移或开启后 Ping 升高
 
@@ -49,7 +51,7 @@ Use Windows PowerShell, the x64 .NET Framework 4.8 compiler, Node.js 22+ and pnp
 - .\build.ps1 builds dist\Flux.exe with the embedded UI. The release channel is in assets/channel.txt. Set it to local for disconnected builds.
 - .\tests\conn.ps1 checks diagnostic decisions and makes a live connectivity probe without applying network repairs.
 - .\package.ps1 creates a portable ZIP and verifies each entry.
-- .\prepare.ps1 -Repository OWNER/REPO configures the release channel and docs, rebuilds and verifies the installer. No uploads. Use this command in a release checkout only. Publish Flux-Setup.exe and SHA256SUMS.txt from delivery\site under a matching stable tag such as v9.1.0 before enabling the docs site. Enable Issues for feedback.
+- .\prepare.ps1 -Repository OWNER/REPO configures the release channel and docs, rebuilds and verifies the installer. No uploads. Use this command in a release checkout only. Publish Flux-Setup.exe and SHA256SUMS.txt from delivery\site under a matching stable tag such as v9.1.1 before enabling the docs site. Enable Issues for feedback.
 
 ## License
 

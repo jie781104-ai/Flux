@@ -328,8 +328,16 @@ static class Program {
                 var app=new Application();
                 var desktop=new Desktop(false);
                 if(args.Contains("--tray")){
+                    // WPF rejects a first non-activating Show on a maximized window.
+                    // Let Loaded initialize the monitor, then use the usual tray path.
+                    desktop.W.WindowState=WindowState.Normal;
                     desktop.W.ShowActivated=false;
-                    desktop.W.Loaded+=(o,e)=>desktop.W.WindowState=WindowState.Minimized;
+                    desktop.W.Opacity=0;
+                    desktop.W.Loaded+=(o,e)=>{
+                        desktop.W.WindowState=WindowState.Minimized;
+                        desktop.W.ShowActivated=true;
+                        desktop.W.Opacity=1;
+                    };
                 }
                 using(var signal=new EventWaitHandle(false,EventResetMode.AutoReset,activate)){
                     var reg=ThreadPool.RegisterWaitForSingleObject(signal,(o,timeout)=>{

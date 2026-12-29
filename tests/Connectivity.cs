@@ -29,8 +29,8 @@ class Connectivity {
   now.code="ok";if(Wireless.ResolveAction(first,now,false)!="already")throw new Exception("online");
   now.pathKey="wifi2";if(Wireless.ResolveAction(first,now,false)!="changed")throw new Exception("changed");
   if(Wireless.Plan("portal")!="login"||Wireless.Plan("other")!="")throw new Exception("portal / VPN");
-  if(Updater.ParseRelease("{\"tag_name\":\"v9.1.0\"}")!="")throw new Exception("same version");
-  if(Updater.ParseRelease("{\"tag_name\":\"v9.1.1\"}")!="9.1.1"||Updater.ParseRelease("{\"tag_name\":\"v8.0.2\"}")!="")throw new Exception("version");
+  if(Updater.ParseRelease("{\"tag_name\":\"v9.1.1\"}")!="")throw new Exception("same version");
+  if(Updater.ParseRelease("{\"tag_name\":\"v9.1.2\"}")!="9.1.2"||Updater.ParseRelease("{\"tag_name\":\"v8.0.2\"}")!="")throw new Exception("version");
   Console.WriteLine("Repair decisions, stale reports, games, release checks PASS");
   var live=Wireless.Check().GetAwaiter().GetResult();
   Console.WriteLine("Live: "+live.code+" wlan="+live.link+" gateway="+live.gatewayReply+" tcp="+live.tcp+" dns="+live.resolved+" http="+live.web+" https="+live.https+" localOnly="+Wireless.LocalOnly());

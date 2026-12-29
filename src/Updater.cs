@@ -8,7 +8,7 @@ using System.Web.Script.Serialization;
 using System.Collections.Generic;
 namespace Flux{
 static class Updater{
- public const string CurrentVersion="9.1.0";
+ public const string CurrentVersion="9.1.1";
  static readonly string repository=ReadChannel();
  static string ReadChannel(){
   using(var reader=new StreamReader(typeof(Updater).Assembly.GetManifestResourceStream("channel"))){
@@ -49,7 +49,7 @@ partial class Desktop{
  async void CheckChannel(bool manual){
   if(checkingUpdate||demo||ReadOnlyMode||closing)return;
   if(Updater.GetRepo()==""){
-   if(manual)Info(englishUI?"Local build 9.1.0. Public releases are not connected yet.":"本地版本 9.1.0。公开发布渠道尚未启用。");
+   if(manual)Info(englishUI?"Local build 9.1.1. Public releases are not connected yet.":"本地版本 9.1.1。公开发布渠道尚未启用。");
    return;
   }
   if(session.Active||extreme||Sensors.Running(Sensors.Game)){
