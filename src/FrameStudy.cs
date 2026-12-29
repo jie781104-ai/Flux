@@ -63,6 +63,7 @@ sealed class Trace {
                 else probeTick=s.Tick;
             }
             bin.Add(v,s,used>=marks.Length?-1:marks[used]=='1'?1:marks[used]=='0'?0:-1);
+            s=null; // The same immutable sample has already been applied to this bucket.
             offset+=v;used++;
         }
         Last=start+(long)(offset*scale);

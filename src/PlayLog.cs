@@ -12,10 +12,16 @@ sealed class FrameLog {
     public long Duration;
     public double Average{get{return Count==0?-1:Count*1000000.0/Duration;}}
     public double Low {get{return Tail(100);}}
+    int sortedCount=-1;
+    KeyValuePair<int,int>[] longest;
     public double Tail(int divisor){
             if(Count<divisor||bins.Count==0)return -1;
             int n=(Count+divisor-1)/divisor,remaining=n;long sum=0;
-            foreach(var bin in bins.OrderByDescending(p=>p.Key)){
+            if(sortedCount!=Count){
+                longest=bins.OrderByDescending(p=>p.Key).ToArray();
+                sortedCount=Count;
+            }
+            foreach(var bin in longest){
                 int k=Math.Min(remaining,bin.Value);sum+=(long)k*bin.Key;
                 remaining-=k;if(remaining<=0)break;
             }
@@ -48,6 +54,8 @@ sealed class PlayLog {
     public readonly List<string> Actions=new List<string>();
     public string LastNet="",LastLimit="",Screen="",Device="",Source="",PathSaved="";
     public bool Warn,Authorized,Stopped,Seen,Quiet;
+    public readonly PassiveLink passive=new PassiveLink();
+    public string wirelessHistory="";
     public int Transfers,HighDelaySamples,OutageSamples,LinkChanges;
     public string LinkState="";
     public List<Flow> Current=new List<Flow>();
@@ -77,7 +85,7 @@ sealed class PlayLog {
         return String.Format("{0}   网关 P95 {1} ms   公网 P95 {2} ms   抖动 {3} ms   回包 {4}/{5}",end.Adapter,Plot.F(b.P95),Plot.F(a.P95),Plot.F(a.Jitter,"0.0"),a.Good,a.N);
     }
     public string Network(){
-        if(Quiet)return "本局网络对照，主动探测与应用限速已暂停，未计算丢包率。";
+        if(Quiet)return "本局网络对照，主动探测与应用限速已暂停，未计算丢包率。\n"+passive.Describe()+(wirelessHistory==""?"":"\n"+wirelessHistory);
         if(During.Count>0&&During.Last().Target=="")return "主动探测已暂停，未计算丢包率。";
         var final=During.AsEnumerable().Reverse().TakeWhile(x=>x.Link==During.Last().Link).Reverse().ToList();
         var output=new StringBuilder();
@@ -150,7 +158,7 @@ sealed class PlayLog {
         if(Trace.Bins.Count>0)b.AppendLine(Trace.Finding()+"    ·    未显示 / 有标记 "+Trace.Drops);
         b.AppendLine(GameLoad.Explain(During));b.AppendLine("\n网络稳定性");b.AppendLine(Network());
         b.AppendLine("应用流量峰值（当前用户会话 TCP / UDP，可能含本机通信）");
-        if(Peak.Count==0)b.AppendLine("未得到有效的应用流量样本。");
+        if(Peak.Count==0)b.AppendLine(Quiet?"网络对照期间不采集各应用流量。":"未得到有效的应用流量样本。");
         foreach(var a in Peak.Values.OrderByDescending(f=>f.Up+f.Down).Take(8))
             b.AppendLine(a.App+"    ↑ "+TrafficPlot.Rate(a.Up)+"    ↓ "+TrafficPlot.Rate(a.Down));
         b.AppendLine("\n执行明细");b.AppendLine(String.Join("\n",Actions));

@@ -183,7 +183,7 @@ partial class Desktop {
             var last=samples.LastOrDefault()??now;
             var view=net.Data;
             var matching=new HashSet<Sample>(view);
-            bool ping=now.Id!=""&&now.Target!=""&&(reviewing||target==now.Target);
+            bool ping=(!QuietMatch||reviewing)&&now.Id!=""&&now.Target!=""&&(reviewing||target==now.Target);
             var summary=new Summary(view.Select(r=>r.Net));
             var opts=Options;
             var options=Enumerable.Range(0,opts.Length).ToDictionary(i=>optionNames[i],i=>new{value=opts[i].IsChecked==true,disabled=!opts[i].IsEnabled,index=i});
@@ -193,7 +193,7 @@ partial class Desktop {
                 {"hidden",selectHidden},{"pause",pauseSelectedBtn},{"resume",unpause},{"closeApps",clean},{"trial",startTrial},{"update",updateBtn}
             };
             var data=new {
-                hostActive=W.IsActive,matchStats,reportRevision,sharing=ShareState(),quietMatch=QuietMatch,page,wirelessReport,testingWifi,wifiSuspect,wifiAuto,repairingWifi,repairResult,version=Updater.CurrentVersion,repo=Updater.GetRepo(),readOnly=ReadOnlyMode,fullscreen,admin=Session.Admin,ac=Power.AC,extreme,finishing,active=session.Active,netOnly,
+                hostActive=W.IsActive,matchStats,pacingWindow,localEvidence=study==previousTrace?lastLinkEvidence:"",reportRevision,sharing=ShareState(),quietMatch=QuietMatch,page,wirelessReport,testingWifi,wifiSuspect,wifiAuto,repairingWifi,repairResult,version=Updater.CurrentVersion,repo=Updater.GetRepo(),readOnly=ReadOnlyMode,fullscreen,admin=Session.Admin,ac=Power.AC,extreme,finishing,active=session.Active,netOnly,
                 incomplete=session.Incomplete||(run!=null&&guardState.Text.Contains("无法")), guardGranted=run!=null&&run.Authorized, guardFailed=run!=null&&(run.Warn||run.Stopped),
                 elapsed=run==null?0:Math.Max(0,(int)(DateTime.Now-run.Start).TotalSeconds),
                 clockMs=now.Tick*1000.0/System.Diagnostics.Stopwatch.Frequency,

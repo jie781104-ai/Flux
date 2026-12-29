@@ -1,2 +1,2 @@
-{"name":"flux-liquid","private":true,"version":"9.1.1","scripts":{"build":"node tools/build.mjs"},"dependencies":{"glisse":"1.0.2","lucide-react":"^1.96.0","react":"^19.3.1","react-dom":"^19.3.1"},"devDependencies":{"esbuild":"^0.28.2","playwright-core":"^1.66.1"}}
+{"name":"flux-liquid","private":true,"version":"9.1.2","scripts":{"build":"node tools/build.mjs"},"dependencies":{"glisse":"1.0.2","lucide-react":"^1.96.0","react":"^19.3.1","react-dom":"^19.3.1"},"devDependencies":{"esbuild":"^0.28.2","playwright-core":"^1.66.1"}}
 

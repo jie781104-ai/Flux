@@ -189,7 +189,7 @@ class Sensors {
         }
     }
     string prevNic=""; int strength;DateTime radioAt;
-    public async Task<Sample> Read(string target){
+    public async Task<Sample> Read(string target,bool quietOnGame=false){
         var s=new Sample{Target=target};
         ulong idle,k,u;
         if(GetSystemTimes(out idle,out k,out u)){
@@ -199,11 +199,13 @@ class Sensors {
         Memory m=new Memory{Size=(uint)Marshal.SizeOf(typeof(Memory))};
         if(GlobalMemoryStatusEx(ref m)){s.Total=m.Physical/1073741824.0;s.Free=m.Free/1073741824.0;s.Mem=100*(1-s.Free/s.Total);}
         int pid=GamePid();s.Game=pid>0;
+        // Detect an automatic quiet start before launching even the first three probes.
+        if(quietOnGame&&s.Game){target="";s.Target="";}
         try {
             Route(target);
             if(nic!=null) {
                 s.Id=nic.Id;s.Adapter=nic.Name;s.Gateway=gateway;s.Wifi=nic.NetworkInterfaceType==NetworkInterfaceType.Wireless80211;
-                if(s.Wifi){
+                if(s.Wifi&&target!=""){
                     if(prevNic!=s.Id||DateTime.UtcNow>=radioAt){strength=Radio.Strength(s.Id);radioAt=DateTime.UtcNow.AddSeconds(4);}
                     s.Signal=strength;
                 }
@@ -221,11 +223,13 @@ class Sensors {
             }
             else stamp=0;
         }catch{nic=null;stamp=0;}
-        var a=Echo(target==""?"":s.Gateway);var b=Echo(s.Id==""?"":target);
-        var alt=Echo(s.Id==""?"":PacketHealth.Backup(target));
+        bool probe=target!=""&&s.Id!="";
+        var a=probe?Echo(s.Gateway):null;var b=probe?Echo(target):null;
+        var alt=probe?Echo(PacketHealth.Backup(target)):null;
         var snap=new Sample();
         s.Gpu=await ReadGpu(snap,pid).ConfigureAwait(false);
         if(gpuJob==null){s.GameGpu=snap.GameGpu;s.Adapter3D=snap.Adapter3D;}
+        if(!probe)return s;
         s.Lan=await a.ConfigureAwait(false);s.Net=await b.ConfigureAwait(false);
         if(target!=""&&s.Id!="")s.Alt=await alt.ConfigureAwait(false);
         return s;

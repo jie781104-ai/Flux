@@ -145,7 +145,7 @@ function HomeHead({d,open,ask,lang}){
  const active=d.active&&!d.netOnly,raw=rawSessionState(d),st=sessionState(d,en)
  return <>
  <div className="dashboard"><section className="hero">
-   <div className="eyebrow"><Gamepad2 size={18}/>{en?'VALORANT':'无畏契约'}<span/> {d.game?(en?'Running':'游戏运行中'):(en?'Standby':'等待启动')}</div>
+   <div className="eyebrow"><Gamepad2 size={18}/>{en?'VALORANT':'无畏契约'}<span/> {d.game?(en?'Running':'游戏运行中'):(en?'Standby':'等待启动')}{d.quietMatch&&(en?' · Network comparison':' · 网络对照中')}</div>
    <h1>{d.finishing?(en?'Restoring…':'恢复设置中'):d.pending?(en?'Pending Restore':'待恢复设置'):d.extreme&&d.active?(raw==='已开启'?(en?'Extreme Active':'极限模式已开启'):st):active?(en?'Focus Active':'专注进行中'):(en?'Game Focus':'游戏专注')}</h1>
    <Gauge d={d} en={en} open={open}/>
    <div className="actions">
@@ -294,7 +294,7 @@ function Panel({id,d,ask,pref,change,lang,changeLang,commit,tone,selectTone,line
   <FocusAction d={d} commit={commit} en={en}/>
   {o('auto',en?'Auto-Start on Game Launch':'游戏启动时自动开启',en?'Activates while Flux is running; auto-restores after game exit.':'Flux 运行时生效，退出游戏后自动恢复。')}
   {o('yield',en?'Background CPU Yield':'后台让出处理器',en?'Lowers CPU priority of busy launcher helper processes during gameplay.':'降低高占用启动器辅助进程的优先级。')}
-  {o('quietNet',en?'Network comparison':'网络对照模式',en?'Keep frame optimization. Pause Flux probes, app traffic monitoring, Wi-Fi changes and upload limits during Extreme Mode. Compare in-game RTT and jitter.':'保留帧率优化，极限模式期间暂停主动探测、应用流量监测、无线调整和上传限速。可对比游戏内延迟与抖动。')}
+  {o('quietNet',en?'Network comparison':'网络对照模式',en?'Default for new users. Keep frame optimization without active probes, app traffic monitoring, Wi-Fi changes or upload limits. Check disconnections in the local report.':'新用户默认开启。保留帧率优化，暂停主动探测、应用流量监测、无线调整和限速。断开记录只在本机查看。')}
   {!d.options.quietNet.value&&o('limit',en?'Smart Upload Guard':'智能上传保护',en?'Only caps known uploaders during correlated congestion. Requires UAC.':'仅在上传与双节点异常重合时限制持续抢上传的已知下载器，需管理员权限。')}
   {o('sync',en?'Pause Sync Clients in Match':'对局中暂停同步',en?'Suspends windowless OneDrive & Phone Link during match; resumes on exit.':'仅暂停无窗口的 OneDrive 与手机连接，退游恢复。')}
   <h4>{en?'Light Focus':'轻量专注'}</h4>
@@ -320,7 +320,7 @@ function Panel({id,d,ask,pref,change,lang,changeLang,commit,tone,selectTone,line
   {d.sharing?.endpoint&&!d.sharing.undecided&&<Line title={en?'Automatic match feedback':'赛后自动反馈'} detail={d.sharing.automatic?(en?'On · Turn off to cancel pending summaries.':'已开启 · 关闭后取消待发送的摘要。'):(en?'Off · Stays off until you choose to re-enable.':'已关闭 · 开启极限模式也不会重新打开。')}><Switch aria-label={en?'Automatic match feedback':'赛后自动反馈'} checked={d.sharing.automatic} disabled={d.readOnly} onCheckedChange={v=>{if(!v)send('share:{"action":"disable"}');else ask('enableFeedback')}}/></Line>}
   <FeedbackBox d={d} en={en} send={send}/>
   <Line title={en?'Restore Snapshot':'恢复快照'} detail={d.pending?(en?'Pending temporary settings detected.':'检测到待恢复的设置。'):d.active?(en?'End active session and revert temporary tweaks.':'结束当前会话并还原临时设置。'):(en?'No pending temporary changes.':'当前没有待恢复的更改。')}><Cmd d={d} id="restore" disabled={!d.active&&!d.pending}>{en?'Restore Now':'立即恢复'}</Cmd></Line>
-  <p>Flux Liquid {d.version||'9.1.1'}　·　Windows x64　·　Glisse</p></>
+  <p>Flux Liquid {d.version||'9.1.2'}　·　Windows x64　·　Glisse</p></>
  if(id==='ranking')return <><Line title={en?'Live Upload':'实时上传'} detail={d.topUp||(en?'Start Extreme Mode to inspect app flows.':'等待极限模式开始采样。')}/><Line title={en?'Live Download':'实时下载'} detail={d.topDown||(en?'Start Extreme Mode to inspect app flows.':'等待极限模式开始采样。')}/><p>{d.guard} {d.policy}</p><Line title={en?'NIC Download':'网卡下载'} detail={d.down}/><Line title={en?'NIC Upload':'网卡上传'} detail={d.up}/></>
  if(id==='probe')return <Probe d={d} en={en}/>
  if(id==='trial')return <>

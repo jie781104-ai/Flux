@@ -302,7 +302,7 @@ function Scope({type,series,span,cursor,move,lock,toggle,big=false,theme,review=
  const target=en?(type==='net'?'Network Details':type==='frame'?'Frame Replay':type==='flow'?'App Traffic':'Device Details'):(type==='net'?'网络详情':type==='frame'?'帧率回放':type==='flow'?'应用排行':'设备详情')
  const jump=e=>type==='net'?(d.page===1?open('probe',e):go(1)):type==='frame'?go(3):open(type==='flow'?'ranking':'device',e)
  return <section className={'plotCard scope'+(big?' big':'')} style={{borderRadius:28}}>
-   <div className="between"><h3><Icon/>{title}</h3><div className="actions"><span className="scopeNote">{nearest?nearest.t:cursor!=null?(en?'No sample':'该时刻无采样'):type==='net'?d.node===4?(en?'Probes paused':'探测暂停'):'ICMP · '+d.targets[d.node]:review?(en?'Per-sec replay':'逐秒回放'):summary.n+(en?' samples':' 个有效样本')}</span>
+   <div className="between"><h3><Icon/>{title}</h3><div className="actions"><span className="scopeNote">{nearest?nearest.t:cursor!=null?(en?'No sample':'该时刻无采样'):type==='net'?d.quietMatch&&!review?(en?'Network comparison · probes off':'网络对照 · 探测暂停'):d.node===4?(en?'Probes paused':'探测暂停'):'ICMP · '+d.targets[d.node]:review?(en?'Per-sec replay':'逐秒回放'):summary.n+(en?' samples':' 个有效样本')}</span>
     {!review&&<button className="jump" title={target} aria-label={target} onClick={jump}><ChevronRight size={17}/></button>}</div></div>
    <div className="measure"><div><strong>{txt(now[keys[0]],num)}</strong> {unit}</div>
    <div className="quantiles">{metrics.map(([name,n],i)=><div key={name}><small>{name}</small><b>{txt(n,num||(!i?1:0))}</b></div>)}</div></div>

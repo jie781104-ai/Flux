@@ -1,4 +1,4 @@
-# Flux 9.1.1 · Windows x64
+# Flux 9.1.2 · Windows x64
 
 把帧率、电脑负载和网络延迟放在同一条时间线上。对局卡顿时，可以逐秒对照电脑和网络发生了什么。
 
@@ -14,9 +14,11 @@
 4. 右下角闪电打开专注面板。「一键开启极限模式」立即生效，「游戏启动时自动开启」控制以后的对局。使用前保存工作，查看优化预览。结束后检查恢复结果。帧率采集主要针对《无畏契约》，部分功能需要管理员权限。
 5. 在「回放 → 实战低帧」点击异常片段查看前后各 10 秒。旧回放没有逐帧分布时，0.1% Low 留空。可在设置或回放的「反馈体验与数据授权」选择场景，导出报告，或在已连接的版本中自愿提交。已接入发布渠道的版本可检查新版并打开发布页。Windows「已安装的应用」可卸载当前版本，个人数据和旧版备份保留。
 
-最小化会将 Flux 收到托盘，继续采样。双击托盘图标或重新打开桌面快捷方式即可还原。需要直接以托盘模式运行时，可用 Flux.exe --tray。
+最小化会将 Flux 收到托盘，继续采样。双击托盘图标或重新打开桌面快捷方式即可还原。需要直接以托盘模式运行时，可用 Flux.exe --tray。管理本机更新时，Flux-Setup.exe --stage-current-user 可将更高版本并排安装到独立目录。当前会话继续使用旧版，下次完全退出并打开 Flux 后切换。
 
 ## 移动瞬移或开启后 Ping 升高
+
+9.1.2 新用户在极限模式下默认启用网络对照。升级保留已有选择。关闭对照后，自动上传限速需要另行开启。网络对照只在本机记录出口变化、网卡错误和丢弃增量，退游后尝试读取系统无线断开事件的时间和次数。事件覆盖所有无线网卡，不能据此判断游戏丢包。回放可跳转至最低连续 5 秒，排除缺秒与不完整区间，仍可能含过场。无线事件和上述 5 秒定位信息均不加入反馈请求。
 
 1. 用同一区服和相近时段的自定义游戏对照。记录游戏里的 RTT 抖动、收发丢包和帧时间，留意发生瞬移的时间。普通 Ping 看起来正常也可能存在短时抖动。
 2. 在「闪电 → 网络对照模式」打开对照，再启动极限模式。保留帧率优化，暂停 Flux 主动探测、应用流量监测、无线策略调整和应用上传限速。对照结束后可手动关掉。关掉后仅在上传与网络异常重合且存在持续抢上传的已知下载器时自动限速，手动限速另计。
@@ -40,7 +42,7 @@ Compare frame times, CPU load and public ping on a shared timeline. Download Flu
 
 Use F11 for fullscreen. Hover over either chart, click to freeze, use arrow keys to move and Esc to resume. Missing data stays blank. Public ping is separate from game latency. Frame capture currently targets VALORANT. Save work before applying optimizations and check the restoration status when a session ends.
 
-If movement snaps back or game ping rises, compare the same server with Network comparison enabled under the lightning button. This keeps frame optimizations while pausing probes, app traffic measurement, wireless adjustments and upload limits during Extreme. Compare in-game RTT jitter, incoming and outgoing loss and frame time.
+Network comparison is on by default for new users. Existing preferences are kept. The local session report checks wireless disconnect timestamps after play. The replay highlights the slowest contiguous five-second window. Neither extra field is submitted. If movement snaps back or game ping rises, compare the same server with Network comparison enabled under the lightning button. This keeps frame optimizations while pausing probes, app traffic measurement, wireless adjustments and upload limits during Extreme. Compare in-game RTT jitter, incoming and outgoing loss and frame time.
 
 Wi-Fi Check tests the gateway, external IPs, DNS and web access. Repair rechecks the diagnosis first. It may flush the DNS cache or renew the current Wi-Fi DHCP lease, briefly interrupting connectivity. It keeps configured DNS servers and static IP addresses intact. Public builds check GitHub Releases for updates. On first use of Extreme or its game-launch switch, automatic reporting is preselected. Nothing is sent until you confirm. Switch it off before continuing to keep reports local. Disabling or withdrawing persists across future launches for that Windows account. Older unattended starts without a decision stay local. Eligible sessions with a severe stutter allow 30 seconds to skip or send an event tag before an untagged summary is sent. Reports include version, hardware, driver, display, FPS, frame events and network probe statistics. Export a JSON file or opt in to sharing with the maintainer on connected builds. Automatic summaries require confirmation and only cover future eligible Extreme sessions. Turn this off or withdraw reports on the originating PC. Cloudflare processes connections. Application records exclude IPs and expire after 30 days. Keep personal details out of notes and public GitHub Issues.
 
@@ -51,7 +53,7 @@ Use Windows PowerShell, the x64 .NET Framework 4.8 compiler, Node.js 22+ and pnp
 - .\build.ps1 builds dist\Flux.exe with the embedded UI. The release channel is in assets/channel.txt. Set it to local for disconnected builds.
 - .\tests\conn.ps1 checks diagnostic decisions and makes a live connectivity probe without applying network repairs.
 - .\package.ps1 creates a portable ZIP and verifies each entry.
-- .\prepare.ps1 -Repository OWNER/REPO configures the release channel and docs, rebuilds and verifies the installer. No uploads. Use this command in a release checkout only. Publish Flux-Setup.exe and SHA256SUMS.txt from delivery\site under a matching stable tag such as v9.1.1 before enabling the docs site. Enable Issues for feedback.
+- .\prepare.ps1 -Repository OWNER/REPO configures the release channel and docs, rebuilds and verifies the installer. No uploads. Use this command in a release checkout only. Publish Flux-Setup.exe and SHA256SUMS.txt from delivery\site under a matching stable tag such as v9.1.2 before enabling the docs site. Enable Issues for feedback.
 
 ## License
 

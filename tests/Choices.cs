@@ -93,6 +93,7 @@ partial class Desktop{
         }catch(Exception e){Console.WriteLine(e);}finally{ReadOnlyMode=true;W.Close();}
     }
     [STAThread]public static int Main(){
+        Sensors.ProbeGame=true; // Use only the test fixture for simulated game exit.
         ReadOnlyMode=true;
         var app=new Application();var window=new Desktop(false);
         window.W.ShowActivated=false;window.W.ShowInTaskbar=false;

@@ -71,19 +71,23 @@ class Audit {
         }catch(IOException){}catch(UnauthorizedAccessException){}
         return new Finding("游戏画面与帧率限制","本地未找到可读配置。请在游戏内核对「始终限制 FPS」、垂直同步和多线程渲染。");
     }
-    public static List<Finding> Run(Hardware hw,List<Sample> data,FrameReport report){
+    public static List<Finding> Run(Hardware hw,List<Sample> data,FrameReport report,bool skipProbes=false){
         var result=new List<Finding>();var s=data.LastOrDefault()??new Sample();
         var link=data.AsEnumerable().Reverse().TakeWhile(x=>x.Link==s.Link).Reverse().ToList();
         var game=data.Where(x=>x.Game).ToList();
-        var net=new Summary(link.Select(x=>x.Net));var lan=new Summary(link.Select(x=>x.Lan));
-        bool netIssue=net.N>=6&&net.Good>0&&(net.Loss>=3||net.Jitter>=8||net.Avg>85);
-        result.Add(new Finding("网络稳定性",Summary.Read(link)+"。游戏内可同时打开「数据统计」中的 RTT 和丢包曲线。公网节点不等于游戏服务器。",netIssue,"tune"));
-        var loss=new PacketHealth(link);
-        var diagnostic=new LinkWatch(link);
-        result.Add(new Finding("延迟尖峰与拥塞",diagnostic.State+"   "+diagnostic.Metrics+"。"+diagnostic.Advice,diagnostic.Warning,"tune"));
-        result.Add(new Finding("丢包与上传拥塞",loss.Message+"  "+loss.Details,loss.Common>=2||loss.Errors>0,"tune"));
-        result.Add(new Finding("本地链路",s.Adapter+"   ·   "+(lan.Good<3?"网关有效回包不足":("网关 P95 "+Plot.F(lan.P95)+" ms"))+"。"+(s.Wifi?"Wi-Fi 波动时，可在同一位置对比网线或不同频段。":"请核对当前路由是否经过 VPN 或虚拟网卡。"),s.Wifi&&lan.P95>15,"tune"));
-        double up=link.Select(x=>x.Up).DefaultIfEmpty(-1).Max();
+        if(skipProbes||s.Target==""){
+            result.Add(new Finding("网络稳定性","主动探测已暂停，未评估公网延迟或丢包。请对照游戏内 RTT 抖动与收发丢包。"));
+        }else{
+            var net=new Summary(link.Select(x=>x.Net));var lan=new Summary(link.Select(x=>x.Lan));
+            bool netIssue=net.N>=6&&net.Good>0&&(net.Loss>=3||net.Jitter>=8||net.Avg>85);
+            result.Add(new Finding("网络稳定性",Summary.Read(link)+"。游戏内可同时打开「数据统计」中的 RTT 和丢包曲线。公网节点不等于游戏服务器。",netIssue,"tune"));
+            var loss=new PacketHealth(link);
+            var diagnostic=new LinkWatch(link);
+            result.Add(new Finding("延迟尖峰与拥塞",diagnostic.State+"   "+diagnostic.Metrics+"。"+diagnostic.Advice,diagnostic.Warning,"tune"));
+            result.Add(new Finding("丢包与上传拥塞",loss.Message+"  "+loss.Details,loss.Common>=2||loss.Errors>0,"tune"));
+            result.Add(new Finding("本地链路",s.Adapter+"   ·   "+(lan.Good<3?"网关有效回包不足":("网关 P95 "+Plot.F(lan.P95)+" ms"))+"。"+(s.Wifi?"Wi-Fi 波动时，可在同一位置对比网线或不同频段。":"请核对当前路由是否经过 VPN 或虚拟网卡。"),s.Wifi&&lan.P95>15,"tune"));
+        }
+        double up=skipProbes?-1:link.Select(x=>x.Up).DefaultIfEmpty(-1).Max();
         result.Add(new Finding("上传占用",up<0?"暂无上传数据。":"网卡上传峰值 "+TrafficPlot.Rate(up)+"。若延迟尖峰与上传重合，试暂停下载器再复测。",false,"tune"));
         result.Add(new Finding("电源状态",Power.AC?"已接电源。若负载高时掉帧，可比较专注前后的 1% Low。":"未确认接入交流电。笔记本建议先接电，再测试帧率。",!Power.AC,"ms-settings:powersleep"));
         var bars=Session.Read(2);var rec=Session.Read(0);var cap=Session.Read(1);

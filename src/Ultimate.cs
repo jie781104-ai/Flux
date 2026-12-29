@@ -20,7 +20,7 @@ partial class Desktop {
     bool finishing,exitSoon,inspecting,manualResume,hadWifi;
     DateTime checkNext;
     bool pressureOn;
-    string reportPath="";
+    string reportPath="",lastLinkEvidence="";
 #if QA
     bool skipGuard,simulateExit,simulateEntry;
 #endif
@@ -67,8 +67,8 @@ partial class Desktop {
         if(!demo)try{
             using(var k=Registry.CurrentUser.OpenSubKey(Preferences)){
                 auto.IsChecked=k!=null&&Object.Equals(k.GetValue("AutoUltimate"),1);
-                quietNet.IsChecked=k!=null&&Object.Equals(k.GetValue("QuietNetwork"),1);
-                smartLimit.IsChecked=k==null||!Object.Equals(k.GetValue("AutoLimit"),0);
+                quietNet.IsChecked=PassiveLink.ByDefault(k==null?null:k.GetValue("QuietNetwork"));
+                smartLimit.IsChecked=k!=null&&Object.Equals(k.GetValue("AutoLimit"),1);
                 yieldApps.IsChecked=k==null||!Object.Equals(k.GetValue("YieldApps"),0);
                 allowSync.IsChecked=k!=null&&Object.Equals(k.GetValue("PauseClients"),1);
             }
@@ -140,9 +140,14 @@ partial class Desktop {
     }
     void UpdateSummary(){
         if(run==null||finishing)return;
-        gameReady.Text=(run.Seen?"游戏中":"已就绪，等待游戏")+"   ·   "+(run.Authorized?"管理员内核增强":run.Warn?"基础模式":"等待授权")+"   ·   0.50ms 时钟锁定   ·   "+(run.Source==""?"监测中":run.Source)+"   ·   "+(pressureOn&&smartLimit.IsChecked==true?"拥塞保护检查中":run.LastLimit!=""?run.LastLimit:run.Transfers>0?(smartLimit.IsChecked==true?"上传保护待命":"流量监测中"):"等待网络数据");
+        gameReady.Text=(run.Seen?"游戏中":"已就绪，等待游戏")+"   ·   "+(run.Authorized?"管理员内核增强":run.Warn?"基础模式":"等待授权")+"   ·   0.50ms 时钟锁定   ·   "+(run.Source==""?"监测中":run.Source)+"   ·   "+(run.Quiet?"网络对照中":pressureOn&&smartLimit.IsChecked==true?"拥塞保护检查中":run.LastLimit!=""?run.LastLimit:run.Transfers>0?(smartLimit.IsChecked==true?"上传保护待命":"流量监测中"):"等待网络数据");
         if(run.Transfers>0){
             topUp.Text=Rank(run.Current,true);topDown.Text=Rank(run.Current,false);
+        }
+        if(run.Quiet){
+            netResult.Text="网络对照中，仅在本机记录连接变化。";
+            comparison.Text="以游戏内 RTT 抖动、收发丢包和帧时间为准。";
+            return;
         }
         if(run.Seen&&run.During.Count>=10){
             var segment=RecentLink(run.During);
@@ -170,7 +175,7 @@ partial class Desktop {
         if(CleanExit(log,result,Sensors.Running(Sensors.Game))){Restore();return;}
         log.Warn=true;log.Authorized=false;
         var reason=result==1223?"未获管理员授权":"管理员监测已停止（"+result+"）";
-        guardState.Text=reason;netGuard.Text="保留整机网络探测，未启用自动限速。";
+        guardState.Text=reason;netGuard.Text=log.Quiet?"仍保留网络对照，不主动探测。":"保留整机网络探测，未启用自动限速。";
         log.Log(reason);UpdateSummary();
         Tell("基础性能设置仍生效",reason+"。应用流量、自动限速、处理器增强和自动测帧不可用。",true);
     }
@@ -196,7 +201,7 @@ partial class Desktop {
         eligibleSession=IsAutomatic();
         var s=samples.LastOrDefault();
         recordPending=reviewing=netOnly=blockAuto=manualResume=false;
-        ResetComparison();extreme=true;wallpaperChecked=false;
+        ResetComparison();lastLinkEvidence="";extreme=true;wallpaperChecked=false;
         pressureOn=false;
         var log=run=new PlayLog{Quiet=quietNet.IsChecked==true,Device=hw.Cpu+"  ·  "+hw.Gpu+"  ·  "+hw.Memory,Screen=hw.Video};
         log.Before.AddRange(WindowData(30).AsEnumerable().Reverse().TakeWhile(x=>s!=null&&x.Link==s.Link).Reverse());
@@ -220,7 +225,7 @@ partial class Desktop {
         activity.Text="正在核对游戏配置及后台隐藏负载…";
         netGuard.Text=log.Quiet?"网络对照中":smartLimit.IsChecked==true?"按需限速待命   ·   仅处理已知下载器":"自动限速已关闭";
         topUp.Text=topDown.Text="等待应用流量样本";
-        netResult.Text="正在监测上传、网关和公网延迟。";
+        netResult.Text=log.Quiet?"网络对照中，仅在本机记录连接变化。":"正在监测上传、网关和公网延迟。";
         comparison.Text="启动前    "+PlayLog.Describe(log.Before);
         UpdateSummary();StartGuard(log);
         if(playing)TryWallpaper(log);
@@ -249,7 +254,7 @@ partial class Desktop {
             var found=await Task.Run(()=>Occupant.Discover(false));
             if(log!=run||finishing)return;
             if(full){
-                var rows=await Task.Run(()=>Audit.Run(current,history,null));
+                var rows=await Task.Run(()=>Audit.Run(current,history,null,log.Quiet));
                 if(log!=run||finishing)return;
                 ShowResults(rows);lastScan=DateTime.Now;
                 RenderApps(found);
@@ -288,28 +293,9 @@ partial class Desktop {
         if(s.Game){
             if(!run.Seen){run.Seen=true;checkNext=DateTime.UtcNow;ExtremeKernel.BoostGamePriority(true);}
             run.During.Add(s);TryWallpaper(run);
-            int n=Math.Min(89,samples.Count);
-            var slice=new List<Sample>(n+1);
-            for(int j=samples.Count-n;j<samples.Count;j++)slice.Add(samples[j]);
-            slice.Add(s);
-            var health=new LinkWatch(slice);
-            if(health.Spikes>0||health.Jitter>=9)run.HighDelaySamples++;
-            if(s.Id==""||health.State=="两条探测同时中断")run.OutageSamples++;
-            if(run.During.Count>1&&run.During[run.During.Count-2].Link!=s.Link)run.LinkChanges++;
-            if(health.State!=run.LinkState){
-                if(health.Warning||run.LinkState!="")run.Log("网络   "+health.State+"    "+health.Metrics);
-                run.LinkState=health.State;
-            }
-#if QA
-            if(!simulateEntry&&guard!=null)guard.Calm(health.Calm);
-#else
-            if(guard!=null)guard.Calm(health.Calm);
-#endif
-            if(pressureOn!=health.Pressure){
-                pressureOn=health.Pressure;
-                if(guard!=null)guard.Pressure(pressureOn);
-                if(pressureOn)run.Log(smartLimit.IsChecked==true?"网络异常伴随上传，开始核对下载器流量。":"网络异常伴随上传，自动限速已关闭。");
-            }
+            if(run.Quiet){
+                run.passive.Observe(s);
+            }else CheckPressure(s);
             if(DateTime.UtcNow>=checkNext&&!inspecting&&!YieldGroup.InFront()){
                 checkNext=DateTime.UtcNow.AddSeconds(30);
                 AutoInspect(run,false);
@@ -317,6 +303,29 @@ partial class Desktop {
         }
         if(W.IsActive)UpdateSummary();
     }
+    void CheckPressure(Sample s){
+        int n=Math.Min(89,samples.Count);
+        var slice=new List<Sample>(n+1);
+        for(int j=samples.Count-n;j<samples.Count;j++)slice.Add(samples[j]);
+        slice.Add(s);
+        var health=new LinkWatch(slice);
+        if(health.Spikes>0||health.Jitter>=9)run.HighDelaySamples++;
+        if(s.Id==""||health.State=="两条探测同时中断")run.OutageSamples++;
+        if(run.During.Count>1&&run.During[run.During.Count-2].Link!=s.Link)run.LinkChanges++;
+        if(health.State!=run.LinkState){
+            if(health.Warning||run.LinkState!="")run.Log("网络   "+health.State+"    "+health.Metrics);
+            run.LinkState=health.State;
+        }
+#if QA
+        if(!simulateEntry&&guard!=null)guard.Calm(health.Calm);
+#else
+        if(guard!=null)guard.Calm(health.Calm);
+#endif
+        if(pressureOn!=health.Pressure){
+            pressureOn=health.Pressure;
+            if(guard!=null)guard.Pressure(pressureOn);
+            if(pressureOn)run.Log(smartLimit.IsChecked==true?"网络异常伴随上传，开始核对下载器流量。":"网络异常伴随上传，自动限速已关闭。");
+        }
+    }
 }
 }
-

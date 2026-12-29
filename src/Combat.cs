@@ -44,6 +44,29 @@ sealed class MatchStats {
 }
 partial class Desktop {
     MatchStats matchStats;
+    object pacingWindow;
+    // A continuous five-second window complements the one-frame spike list.
+    // Reject partial buckets, missing foreground time and samples across task switches.
+    internal static int WeakestWindow(Trace t,out double fps){
+        int best=-1,runLength=0;
+        long time=0,frames=0;
+        fps=-1;
+        if(t==null)return best;
+        var bins=t.Bins;
+        for(int i=0;i<bins.Count;i++){
+            var b=bins[i];
+            if(i>0&&bins[i-1].Index+1!=b.Index||b.Total<900000||b.Total>1100000||b.Frames<=0){
+                time=frames=runLength=0;
+                if(b.Total<900000||b.Total>1100000||b.Frames<=0)continue;
+            }
+            time+=b.Total;frames+=b.Frames;runLength++;
+            if(runLength>5){var old=bins[i-5];time-=old.Total;frames-=old.Frames;}
+            if(runLength<5||time<4900000||time>5100000)continue;
+            double speed=frames*1e6/time;
+            if(best<0||speed<fps){fps=speed;best=bins[i-4].Index;}
+        }
+        return best;
+    }
     int reportRevision;
     Trace reportFor;
     int seenBins;
@@ -51,6 +74,8 @@ partial class Desktop {
         if(t==reportFor&&seenBins==t.Bins.Count&&matchStats!=null&&matchStats.frames==t.Stat.Count&&matchStats.mode==t.Profile)return;
         reportFor=t;seenBins=t.Bins.Count;reportRevision++;
         matchStats=MatchStats.Analyze(t);
+        double fps;int at=WeakestWindow(t,out fps);
+        pacingWindow=at<0?null:new {at,rate=Math.Round(fps,1)};
     }
 }
 }

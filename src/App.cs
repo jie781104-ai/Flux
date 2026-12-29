@@ -85,7 +85,8 @@ partial class Desktop {
         try{
             var targetNow=target;
             bool quiet=QuietMatch;
-            var s=await Task.Run(()=>sensor.Read(quiet?"":targetNow));
+            bool quietEntry=!extreme&&!ReadOnlyMode&&!blockAuto&&auto.IsChecked==true&&quietNet.IsChecked==true&&trial==null&&!session.Active;
+            var s=await Task.Run(()=>sensor.Read(quiet?"":targetNow,quietEntry));
             if(closing||targetNow!=target||quiet!=QuietMatch)return;
             if(limit!=null&&!starting&&!limit.Active){
                 limitInfo.Text=limit.ExitCode==0?"临时上传策略已撤销。":"策略未运行或撤销未确认。若仍限速，请重启 Windows 以清除临时策略。";
@@ -185,6 +186,11 @@ partial class Desktop {
         if(finishing)return;
         if(trial!=null)CancelTrial("已结束专注，本轮未完成。");
         var log=run;var worker=guard;
+        Task<string> wifiEvents=null;
+        if(log!=null&&log.Quiet&&log.Seen&&log.During.Any(x=>x.Wifi)){
+            DateTime begin=log.During[0].Time,until=DateTime.Now;
+            wifiEvents=Task.Run(()=>PassiveLink.Disconnects(begin,until));
+        }
         if(log!=null){
             finishing=true;blockAuto=true;burst.IsEnabled=burstTune.IsEnabled=focus.IsEnabled=tuningFocus.IsEnabled=false;
             gameReady.Text="正在撤回临时设置并核对结果…";
@@ -210,6 +216,10 @@ partial class Desktop {
             SyncFocus();RefreshRecommendDetails();optimize.Content="一键优化检测项";optimize.IsEnabled=lastScan!=DateTime.MinValue;
             Tell(Session.Pending?"专注已结束，部分设置有待恢复":"专注已结束",text,Session.Pending);
             sessionState.Text="下一次专注时应用，退游或关闭 Flux 时自动恢复。";
+            if(wifiEvents!=null){
+                var finished=await Task.WhenAny(wifiEvents,Task.Delay(350));
+                log.wirelessHistory=finished==wifiEvents?await wifiEvents:"本次未及时取得系统无线事件。";
+            }
             if(log!=null)FinishLog(log,text);
             Refresh();
         }catch(Exception e){SyncFocus();Tell("恢复未完成",e.Message,true);}
@@ -234,6 +244,7 @@ partial class Desktop {
             }catch(Exception ex){caution=true;gameReady.Text="报告写入失败   "+ex.Message;}
         }else gameReady.Text="已结束等待   ·   未检测到游戏";
         netResult.Text=log.Network();
+        lastLinkEvidence=log.Quiet&&log.Seen?netResult.Text:"";
         guardState.Text=log.Stopped?"本次应用监测已停止。":recovery;
         topUp.Text=topDown.Text="监测已结束";
         loadInfo.Text="";activity.Text=log.Seen?summary:"没有进行中的游戏";

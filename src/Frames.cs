@@ -177,8 +177,18 @@ class Capture {
         long now=Stopwatch.GetTimestamp(),end=now-(final?0:Stopwatch.Frequency/4);
         List<Frame> raw;
         lock(frames){
-            raw=frames.Where(x=>x.Tick<=end).ToList();
-            frames.RemoveAll(x=>x.Tick<=end);
+            int take=0;
+            while(take<frames.Count&&frames[take].Tick<=end)take++;
+            // Preserve report order if a delayed present follows a newer frame.
+            int outOfOrder=take+1;
+            while(outOfOrder<frames.Count&&frames[outOfOrder].Tick>end)outOfOrder++;
+            if(outOfOrder>=frames.Count){
+                raw=frames.GetRange(0,take);
+                frames.RemoveRange(0,take);
+            }else{
+                raw=frames.Where(x=>x.Tick<=end).ToList();
+                frames.RemoveAll(x=>x.Tick<=end);
+            }
         }
         if(raw.Count==0)return raw;
         List<Tuple<long,long>> spans;
@@ -187,8 +197,13 @@ class Capture {
             spans=foreground.ToList();
             if(entered>0)spans.Add(Tuple.Create(entered,end));
         }
-        var main=InGame(raw,spans).GroupBy(f=>f.Chain).OrderByDescending(g=>g.Count()).FirstOrDefault();
-        return main==null?new List<Frame>():main.ToList();
+        return PrimaryChain(InGame(raw,spans));
+    }
+    internal static List<Frame> PrimaryChain(List<Frame> rows){
+        // The usual case is a single game swap chain. Keep stable tie ordering for mixed batches.
+        for(int i=1;i<rows.Count;i++)if(rows[i].Chain!=rows[0].Chain)
+            return rows.GroupBy(f=>f.Chain).OrderByDescending(g=>g.Count()).First().ToList();
+        return rows;
     }
     public FrameReport Report(){
         List<Frame> raw;

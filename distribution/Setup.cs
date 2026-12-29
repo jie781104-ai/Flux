@@ -17,9 +17,9 @@ using Microsoft.Win32;
 using Path=System.IO.Path;
 [assembly:AssemblyTitle("Flux Setup")]
 [assembly:AssemblyProduct("Flux")]
-[assembly:AssemblyFileVersion("9.1.1.0")]
+[assembly:AssemblyFileVersion("9.1.2.0")]
 class Setup{
- const string Version="9.1.1";
+ const string Version="9.1.2";
  const string Reg=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\FluxDesktop";
  static string Self=Assembly.GetExecutingAssembly().Location;
  static string Base=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","FluxDesktop");
@@ -102,8 +102,27 @@ class Setup{
    ((System.Runtime.InteropServices.ComTypes.IPersistFile)item).Save(path,true);
    if(!String.Equals(LinkTarget(path),AppExe,StringComparison.OrdinalIgnoreCase))throw new IOException("Cannot verify shortcut");
  }
- static void Install(){
-   Running();Extract(false);
+ // A side-by-side upgrade only changes future launches. Never replace a live
+ // executable or stage over an unrelated or newer installation.
+ static bool OlderInstall(string old,string location){
+   System.Version prior;
+   if(!System.Version.TryParse(old,out prior)||prior>=new System.Version(Version)||String.IsNullOrEmpty(location))return false;
+   string dir=Path.GetFullPath(location);
+   if(!String.Equals(Path.GetDirectoryName(dir),Base,StringComparison.OrdinalIgnoreCase)
+      ||!Path.GetFileName(dir).StartsWith("v"+old+"-",StringComparison.OrdinalIgnoreCase))return false;
+   string target=Path.Combine(dir,"Flux.exe");
+   if(!File.Exists(target))return false;
+   VerifyPlain(dir);VerifyPlain(target);
+   return FileVersionInfo.GetVersionInfo(target).FileVersion==old+".0";
+ }
+ static void Install(bool stage=false){
+   if(stage){
+     using(var k=Registry.CurrentUser.OpenSubKey(Reg)){
+       if(k==null||!OlderInstall(k.GetValue("DisplayVersion") as string,k.GetValue("InstallLocation") as string))
+         throw new IOException("No eligible earlier installation.");
+     }
+   }else Running();
+   Extract(false);
    if(!File.Exists(AppExe)||FileVersionInfo.GetVersionInfo(AppExe).FileVersion!=Version+".0")throw new IOException("Invalid Flux version");
    if(!File.Exists(Maintenance))File.Copy(Self,Maintenance);
    if(Hash(File.OpenRead(Maintenance))!=Hash(File.OpenRead(Self)))throw new IOException("Invalid setup cache");
@@ -180,6 +199,9 @@ class Setup{
  }
  [STAThread]static int Main(string[] a){
    if(a.Contains("--verify"))return Verify();
+   if(a.Length==1&&a[0]=="--stage-current-user"){
+     try{Install(true);return 0;}catch(Exception ex){Console.Error.WriteLine(ex.Message);return 1;}
+   }
    if(a.Contains("--install-current-user")){
      try{Install();return 0;}catch(Exception ex){Console.Error.WriteLine(ex.Message);return 1;}
    }
