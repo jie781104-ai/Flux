@@ -15,3 +15,7 @@ web/app.js
 *.user
 Thumbs.db
 tools/film-*/
+
+.wrangler/
+.dev.vars*
+*.private.json

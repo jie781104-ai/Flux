@@ -1,4 +1,4 @@
-param([string]$Archive="Flux-Liquid-8.1.2-Windows-x64.zip")
+param([string]$Archive="Flux-Liquid-9.0.0-Windows-x64.zip")
 $ErrorActionPreference='Stop'
 Set-Location "$PSScriptRoot\.."
 $fx="$env:windir\Microsoft.NET\Framework64\v4.0.30319"

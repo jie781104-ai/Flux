@@ -67,6 +67,18 @@ partial class Desktop {
         };
     }
     public void ShowWindow(){W.Show();if(W.WindowState==WindowState.Minimized)W.WindowState=fullscreen?WindowState.Maximized:WindowState.Normal;W.Activate();if(tray!=null)tray.Visible=false;}
+    bool yieldedToGame;
+    void YieldToMatch(bool front){
+        if(yieldedToGame==front||demo||ReadOnlyMode)return;
+        try{
+            using(var p=Process.GetCurrentProcess()){
+                if(front&&p.PriorityClass!=ProcessPriorityClass.Normal)return;
+                if(front||p.PriorityClass==ProcessPriorityClass.BelowNormal)
+                    p.PriorityClass=front?ProcessPriorityClass.BelowNormal:ProcessPriorityClass.Normal;
+                yieldedToGame=front;
+            }
+        }catch{}
+    }
     async void Poll(){
         if(busy||closing)return;
         busy=true;
@@ -83,6 +95,7 @@ partial class Desktop {
             if(simulateExit)s.Game=false;
 #endif
             if(finishing)return;
+            YieldToMatch(s.Game&&!W.IsActive&&YieldGroup.InFront());
             VitalTick(s);
             if(pauses.Pending){
                 var delta=pauses.Update(s.Game);
@@ -227,7 +240,7 @@ partial class Desktop {
         limitInfo.Text=netGuard.Text;
         var recentGame=log.During.Skip(Math.Max(0,log.During.Count-60)).ToList();
         if(log.Trace.Bins.Count>0){
-            log.Trace.Hint=GameLoad.Explain(log.During);previousTrace=log.Trace;CacheStudy(log.Trace,"game");PresentStudy(log.Trace,true);
+            log.Trace.Profile=log.Authorized&&!log.Warn?"extreme":"partial";log.Trace.Hint=GameLoad.Explain(log.During);previousTrace=log.Trace;CacheStudy(log.Trace,"game");PresentStudy(log.Trace,true);ShareFinished(log);
         }
         if(log.Frames.Count>0){
             recent=recentGame;
@@ -284,7 +297,7 @@ partial class Desktop {
                 recent=samples.Where(i=>i.Tick>=data.Main.First().Tick-hz/2&&i.Tick<=data.Main.Last().Tick+hz/2).ToList();
                 string summary=String.Format("前台有效 {0:0.0} 秒    ·    {1} 帧    ·    平均 {2:0} FPS    ·    1% Low {3}    ·    一秒峰值 {4}",data.Seconds,data.Count,data.Fps,Plot.F(data.Low),Plot.F(data.Peak));
                 if(trial!=null)FinishTrial(Trace.From(data,samples,Trial.Names[profile],true));
-                else{var saved=Trace.From(data,samples,"手动采样",false);CacheStudy(saved,"manual");PresentStudy(saved,true);Tell("帧率采样完成",summary+"\n详细曲线已保存到「回放」。");}
+                else{var saved=Trace.From(data,samples,"手动采样",false);saved.Profile=session.Active?"custom":"baseline";CacheStudy(saved,"manual");PresentStudy(saved,true);Tell("帧率采样完成",summary+"\n详细曲线已保存到「回放」。");}
                 if(data.Seconds<10)Note(summary+"   ·   时间太短，建议重新采样");
             }
         }catch(System.ComponentModel.Win32Exception ex){Note("未能启动采样    "+ex.Message);}

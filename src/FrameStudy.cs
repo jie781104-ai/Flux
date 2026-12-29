@@ -10,14 +10,14 @@ sealed class Second {
     public int Index,Frames,Slow,Severe,Worst,Dropped,Known;
     public string Missing{get{return Known==0?"—":Dropped+"/"+Known;}}
     public long Total;
-    public double Hot=-1,Gpu=-1,Net=-1,Up=-1;
+    public double Hot=-1,Gpu=-1,Net=-1,Up=-1,Free=-1,Lan=-1,Temp=-1; public int Thermal=-1; public bool Probed;
     public double Rate {get{return Total<=0?-1:Frames*1e6/Total;}}
     public double Average {get{return Frames==0?-1:Total/1e3/Frames;}}
     public void Add(int us,Sample s,int drop){
         if(drop>=0){Known++;if(drop==1)Dropped++;}
         Frames++;Total+=us;Worst=Math.Max(Worst,us);
         if(us>8333)Slow++;if(us>16667)Severe++;
-        if(s!=null){Hot=s.Hot;Gpu=s.GameGpu;Net=s.Net;Up=s.Up;}
+        if(s!=null&&!Probed){Hot=s.Hot;Gpu=s.GameGpu;Net=s.Net;Up=s.Up;Free=s.Free;Lan=s.Lan;Temp=s.GpuTemp;Thermal=s.Thermal;Probed=s.Target!=""&&s.Id!="";}
     }
     public string Text(){
         return "第 "+(Index+1)+" 秒    ·    "+Plot.F(Rate,"0.0")+" FPS    ·    最慢 "+Plot.F(Worst/1000.0,"0.00")+" ms    ·    超 8.33 / 16.67 ms   "+Slow+" / "+Severe+" 帧    ·    未显示 "+Missing+"\n最忙逻辑处理器 "+Plot.F(Hot)+"%    ·    游戏 3D "+Plot.F(Gpu)+"%    ·    公网 "+Plot.F(Net)+" ms    ·    上传 "+Plot.F(Up,"0.00")+" Mbps";
@@ -28,11 +28,14 @@ sealed class Trace {
     public readonly FrameLog Stat=new FrameLog();
     public string Source="",Hint="";
     public long Origin,Last;
+    long probeTick;
     public int Split;
-    public double SavedLow=-1;
+    public double SavedLow=-1,SavedTail=-1;
+    public double Tail {get{return SavedTail>0?SavedTail:Stat.Tail(1000);}}
+    public string Profile="unknown";
     public double Low {get{return SavedLow>0?SavedLow:Stat.Low;}}
     public bool Complete{get{return Stat.Duration>=45000000;}}
-    public void Push(int[] us,long end,List<Sample> nearby,bool limit,string marks=""){
+    public void Push(int[] us,long end,List<Sample> nearby,bool limit,string marks="",Sample live=null){
         if(us.Length==0)return;
         long hz=Stopwatch.Frequency,period=us.Sum(x=>(long)x);
         double scale=hz/1e6;
@@ -54,11 +57,16 @@ sealed class Trace {
                     if(nearby[k].Tick<=stamp+hz/2){s=nearby[k];break;}
                 }
             }
-            Bins[Bins.Count-1].Add(v,s,used>=marks.Length?-1:marks[used]=='1'?1:marks[used]=='0'?0:-1);
+            var bin=Bins[Bins.Count-1];
+            if(s!=null&&!bin.Probed&&s.Target!=""&&s.Id!=""){
+                if(s.Tick<=probeTick)s=null;
+                else probeTick=s.Tick;
+            }
+            bin.Add(v,s,used>=marks.Length?-1:marks[used]=='1'?1:marks[used]=='0'?0:-1);
             offset+=v;used++;
         }
         Last=start+(long)(offset*scale);
-        Stat.Add(used==us.Length?us:us.Take(used).ToArray(),null);
+        Stat.Add(used==us.Length?us:us.Take(used).ToArray(),live);
     }
     public static Trace From(FrameReport data,List<Sample> nearby,string name,bool limit){
         var a=new Trace{Source=name};

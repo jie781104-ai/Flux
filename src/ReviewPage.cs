@@ -63,7 +63,7 @@ partial class Desktop {
     }
     void PresentStudy(Trace t,bool reset){
         if(t==null){Note("本次启动内没有这类记录。");return;}
-        study=t;timeline.Series=t;
+        study=t;timeline.Series=t;UpdateMatchStats(t);
         chartHeading.Text=t.Source+"    ·    "+(t.Stat.Duration/1e6).ToString("0.0")+" 秒有效画面    ·    "+t.Stat.Count.ToString("N0")+" 帧    ·    超 16.67 ms 共 "+t.Stat.Severe+" 帧    ·    未显示 / 有标记 "+t.Drops;
         score[0].Text=Plot.F(t.Stat.Average,"0.0");score[1].Text=Plot.F(t.Low,"0.0");
         score[2].Text=Plot.F(t.Best(5),"0.0");score[3].Text=t.Stat.Count==0?"—":Plot.F(t.Stat.Worst/1000.0,"0.00");
@@ -105,7 +105,7 @@ partial class Desktop {
         }
         var entry=Trial.Make(t,trialKey,profile);
         if(entry==null){CancelTrial("需要连续 45 秒前台画面。中途切出、提前停止或帧数据不足，请重测。");return;}
-        t.Source=Trial.Names[profile]+"    /    本轮结果";
+        t.Profile=profile==0?"baseline":profile==1?"extreme":"custom";t.Source=Trial.Names[profile]+"    /    本轮结果";
         completedTrial=t;CacheStudy(t,"trial");trial=null;ProfileUI();PresentStudy(t,true);
         try{entry.Save();ShowTrials();trialStatus.Text="本轮已记录。"+t.Finding();Tell("校准完成",trialStatus.Text);}
         catch{Tell("已完成采集，本地记录保存失败","本轮仍可在回放中查看。",true);}

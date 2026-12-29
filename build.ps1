@@ -18,7 +18,7 @@ Copy-Item tools\sdk\NOTICE.txt dist\WebView2-NOTICE.txt
 foreach($dep in @('glisse','react','react-dom','lucide-react')){
     Copy-Item "node_modules\$dep\LICENSE" "dist\$dep-LICENSE.txt"
 }
-$flags=@('/nologo','/platform:x64','/optimize+','/codepage:65001','/win32manifest:assets\app.manifest','/win32icon:assets\Flux.ico','/resource:assets\Flux.ico,icon','/r:System.Management.dll','/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/r:System.Xml.Linq.dll','/r:System.Web.Extensions.dll',"/r:$fx\WPF\PresentationCore.dll","/r:$fx\WPF\PresentationFramework.dll","/r:$fx\WPF\WindowsBase.dll","/r:$fx\System.Xaml.dll",'/r:dist\Microsoft.Web.WebView2.Core.dll','/r:dist\Microsoft.Web.WebView2.Wpf.dll')
+$flags=@('/nologo','/platform:x64','/optimize+','/codepage:65001','/win32manifest:assets\app.manifest','/win32icon:assets\Flux.ico','/resource:assets\Flux.ico,icon','/r:System.Security.dll','/r:System.Management.dll','/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/r:System.Xml.Linq.dll','/r:System.Web.Extensions.dll',"/r:$fx\WPF\PresentationCore.dll","/r:$fx\WPF\PresentationFramework.dll","/r:$fx\WPF\WindowsBase.dll","/r:$fx\System.Xaml.dll",'/r:dist\Microsoft.Web.WebView2.Core.dll','/r:dist\Microsoft.Web.WebView2.Wpf.dll')
 foreach($file in @('app.js','style.css','day.png','night.png','index.html')){ $flags+="/resource:web\$file,$file" }
 $flags+='/resource:assets\channel.txt,channel'
 $sources=(Get-ChildItem -LiteralPath src -Filter '*.cs' | Where-Object Name -ne 'Glass.cs').FullName

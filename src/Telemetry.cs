@@ -159,6 +159,14 @@ class Sensors {
             }
         }catch{return 0;}
     }
+    int knownGame;
+    int GamePid(){
+        if(knownGame>0)try{
+            using(var p=Process.GetProcessById(knownGame))
+                if(!p.HasExited&&p.ProcessName.Equals(Game,StringComparison.OrdinalIgnoreCase))return knownGame;
+        }catch{}
+        return knownGame=FindPid(Game);
+    }
     public const string Game="VALORANT-Win64-Shipping";
     static async Task<double> Echo(string ip){
         if(String.IsNullOrEmpty(ip))return -1;
@@ -190,7 +198,7 @@ class Sensors {
         }
         Memory m=new Memory{Size=(uint)Marshal.SizeOf(typeof(Memory))};
         if(GlobalMemoryStatusEx(ref m)){s.Total=m.Physical/1073741824.0;s.Free=m.Free/1073741824.0;s.Mem=100*(1-s.Free/s.Total);}
-        int pid=FindPid(Game);s.Game=pid>0;
+        int pid=GamePid();s.Game=pid>0;
         try {
             Route(target);
             if(nic!=null) {

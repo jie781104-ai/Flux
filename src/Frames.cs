@@ -61,23 +61,38 @@ class Capture {
     public Action<string> Forward;
     public string Error="";
     public int Parsed;
+    int[] starts,ends;
+    string cachedChain,chainId,chainAddress;
+    bool SameCell(string line,int column,string old){
+        return old!=null&&ends[column]-starts[column]==old.Length&&String.CompareOrdinal(line,starts[column],old,0,old.Length)==0;
+    }
+    string Cell(string line,int col){return line.Substring(starts[col],ends[col]-starts[col]);}
     public void Parse(string line) {
         if(String.IsNullOrEmpty(line))return;
-        var cells=line.Split(',');
         if(line.IndexOf("MsBetweenPresents",StringComparison.OrdinalIgnoreCase)>=0) {
-            var fields=cells.Select(x=>x.Trim().ToLowerInvariant()).ToList();
+            var fields=line.Split(',').Select(x=>x.Trim().ToLowerInvariant()).ToList();
             q=fields.IndexOf("qpctime");m=fields.IndexOf("msbetweenpresents");
-            c=fields.IndexOf("swapchainaddress");id=fields.IndexOf("processid");drop=fields.IndexOf("dropped");mode=fields.IndexOf("presentmode");return;
+            c=fields.IndexOf("swapchainaddress");id=fields.IndexOf("processid");drop=fields.IndexOf("dropped");mode=fields.IndexOf("presentmode");
+            starts=new int[fields.Count];ends=new int[fields.Count];return;
         }
-        if(q<0||m<0||c<0||id<0||cells.Length<=Math.Max(Math.Max(q,m),Math.Max(c,id)))return;
+        if(q<0||m<0||c<0||id<0)return;
+        int columns=0,from=0;
+        while(columns<starts.Length&&from<=line.Length){
+            int to=line.IndexOf(',',from);if(to<0)to=line.Length;
+            starts[columns]=from;ends[columns++]=to;from=to+1;
+        }
+        if(columns<=Math.Max(Math.Max(q,m),Math.Max(c,id)))return;
         long t;double ms;
-        if(!long.TryParse(cells[q],out t)||!Double.TryParse(cells[m],NumberStyles.Float,CultureInfo.InvariantCulture,out ms)||ms<=0||Double.IsInfinity(ms)||Double.IsNaN(ms))return;
+        if(!long.TryParse(Cell(line,q),out t)||!Double.TryParse(Cell(line,m),NumberStyles.Float,CultureInfo.InvariantCulture,out ms)||ms<=0||Double.IsInfinity(ms)||Double.IsNaN(ms))return;
         Interlocked.Increment(ref Parsed);
         int flag=-1;
-        if(drop>=0&&drop<cells.Length&&(mode<0||mode<cells.Length&&!cells[mode].Trim().Equals("Unknown",StringComparison.OrdinalIgnoreCase))){
-            string v=cells[drop].Trim();if(v=="1"||v=="0")flag=v=="1"?1:0;
+        if(drop>=0&&drop<columns&&(mode<0||mode>=columns||!Cell(line,mode).Trim().Equals("Unknown",StringComparison.OrdinalIgnoreCase))){
+            flag=SameCell(line,drop,"1")?1:SameCell(line,drop,"0")?0:-1;
         }
-        lock(frames)frames.Add(new Frame{Tick=t,Ms=ms,Chain=cells[id]+"|"+cells[c],Dropped=flag});
+        if(!SameCell(line,id,chainId)||!SameCell(line,c,chainAddress)){
+            chainId=Cell(line,id);chainAddress=Cell(line,c);cachedChain=chainId+"|"+chainAddress;
+        }
+        lock(frames)frames.Add(new Frame{Tick=t,Ms=ms,Chain=cachedChain,Dropped=flag});
     }
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window,out int id);
@@ -104,6 +119,10 @@ class Capture {
                 foreground.Add(Tuple.Create(entered,now-Stopwatch.Frequency/5));entered=0;
             }
         }
+    }
+    public bool GameAlive(){
+        try{using(var p=Process.GetProcessById(gamePid))return !p.HasExited&&p.ProcessName.Equals(Sensors.Game,StringComparison.OrdinalIgnoreCase);}
+        catch{return Sensors.Running(Sensors.Game);}
     }
     public void EndTracking(){if(tracking!=null)tracking.Dispose();}
     public static List<Frame> InGame(List<Frame> raw,List<Tuple<long,long>> spans){

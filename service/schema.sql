@@ -1,0 +1,4 @@
+CREATE TABLE IF NOT EXISTS reports(
+ id TEXT PRIMARY KEY, proof TEXT NOT NULL, created INTEGER NOT NULL, body TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS reports_time ON reports(created DESC);

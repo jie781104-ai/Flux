@@ -84,8 +84,7 @@ sealed class Guard {
         int begin=0;
         for(int i=1;i<=data.Count;i++){
             if(i<data.Count&&Math.Abs((data[i].Tick-data[i-1].Tick)*1000.0/Stopwatch.Frequency-data[i].Ms)<5)continue;
-            var part=data.GetRange(begin,i-begin);
-            output.WriteLine("F|"+data[i-1].Tick+"|"+String.Join(",",part.Select(f=>Math.Max(1,(int)Math.Round(f.Ms*1000))))+"|"+new string(part.Select(f=>f.Dropped==1?'1':f.Dropped==0?'0':'?').ToArray()));
+            output.WriteLine(FrameBatch.Encode(data,begin,i));
             begin=i;
         }
     }
@@ -102,7 +101,7 @@ sealed class Guard {
             catch(Exception ex){output.WriteLine("N|无法统计应用流量  "+ex.Message);}
             var tick=Stopwatch.StartNew();
             while(!owner.HasExited&&!stop.WaitOne(0)){
-                bool playing=Sensors.Running(Sensors.Game);
+                bool playing=cap!=null?cap.GameAlive():Sensors.Running(Sensors.Game);
 #if QA
                 playing=playing||Sensors.Running("FluxWindowFixture");
 #endif

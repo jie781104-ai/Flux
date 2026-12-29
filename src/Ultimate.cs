@@ -108,11 +108,11 @@ partial class Desktop {
             case 'F':
                 var parts=body.Split('|');long tick;
                 if(parts.Length!=3||!long.TryParse(parts[0],out tick))return;
-                var us=parts[1].Split(',').Select(x=>{int u;return int.TryParse(x,out u)?u:0;}).Where(x=>x>0).ToArray();
+                var us=FrameBatch.Parse(parts[1],parts[2].Length);
+                if(us==null)return;
                 var match=log.During.LastOrDefault(x=>x.Tick<=tick+Stopwatch.Frequency/2);
                 if(match!=null&&tick-match.Tick>Stopwatch.Frequency*2)match=null;
-                log.Frames.Add(us,match);
-                log.Trace.Push(us,tick,log.During,false,parts[2]);
+                log.Trace.Push(us,tick,log.During,false,parts[2],match);
                 if(trial!=null&&profile>0&&tick>trialStart&&tick-(long)(us.Sum(v=>(long)v)*Stopwatch.Frequency/1e6)>=trialStart){
                     trial.Push(us,tick,log.During,true,parts[2]);
                     if(trial.Complete){trial.Hint=GameLoad.Explain(log.During.Where(x=>x.Tick>=trialStart));FinishTrial(trial);}
@@ -196,7 +196,8 @@ partial class Desktop {
         UpdateSummary();StartGuard(log);
         if(playing)TryWallpaper(log);
         checkNext=DateTime.UtcNow.AddSeconds(25);
-        AutoInspect(log,true);
+        if(!playing||!YieldGroup.InFront())AutoInspect(log,true);
+        else activity.Text="游戏前台运行中，暂缓完整后台扫描。";
     }
     void TryWallpaper(PlayLog log){
         if(manualResume||wallpaperChecked)return;
@@ -210,7 +211,7 @@ partial class Desktop {
     async void AutoInspect(PlayLog log,bool full){
         if(inspecting||!findApps.IsEnabled||finishing||log!=run)return;
         inspecting=true;
-        var history=WindowData(60);var current=hw;
+        var history=full?WindowData(60):null;var current=hw;
         try{
             if(full){
                 LockList(true);optimize.IsEnabled=false;
@@ -276,7 +277,7 @@ partial class Desktop {
                 if(guard!=null)guard.Pressure(pressureOn);
                 if(pressureOn)run.Log(smartLimit.IsChecked==true?"网络异常伴随上传，开始核对下载器流量。":"网络异常伴随上传，自动限速已关闭。");
             }
-            if(DateTime.UtcNow>=checkNext&&!inspecting){
+            if(DateTime.UtcNow>=checkNext&&!inspecting&&!YieldGroup.InFront()){
                 checkNext=DateTime.UtcNow.AddSeconds(30);
                 AutoInspect(run,false);
             }

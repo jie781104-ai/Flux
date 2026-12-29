@@ -11,16 +11,15 @@ sealed class FrameLog {
     public int Count,Slow,Severe,Worst;
     public long Duration;
     public double Average{get{return Count==0?-1:Count*1000000.0/Duration;}}
-    public double Low{
-        get{
-            if(Count<100)return -1;
-            int n=(Count+99)/100,remaining=n;long sum=0;
+    public double Low {get{return Tail(100);}}
+    public double Tail(int divisor){
+            if(Count<divisor||bins.Count==0)return -1;
+            int n=(Count+divisor-1)/divisor,remaining=n;long sum=0;
             foreach(var bin in bins.OrderByDescending(p=>p.Key)){
                 int k=Math.Min(remaining,bin.Value);sum+=(long)k*bin.Key;
                 remaining-=k;if(remaining<=0)break;
             }
             return 1e6*n/sum;
-        }
     }
     public double Latest=-1,Peak=-1;
     public void Add(int[] us,Sample s){
@@ -44,7 +43,7 @@ sealed class FrameLog {
 sealed class PlayLog {
     public readonly DateTime Start=DateTime.Now;
     public readonly Trace Trace=new Trace{Source="极限模式    /    本局前台记录"};
-    public readonly FrameLog Frames=new FrameLog();
+    public FrameLog Frames {get{return Trace.Stat;}}
     public readonly List<Sample> Before=new List<Sample>(),During=new List<Sample>();
     public readonly List<string> Actions=new List<string>();
     public string LastNet="",LastLimit="",Screen="",Device="",Source="",PathSaved="";

@@ -32,7 +32,7 @@ partial class Desktop {
         browser=new WebView2{DefaultBackgroundColor=System.Drawing.Color.FromArgb(245,246,248),AllowExternalDrop=false};
         W.Content=browser;
         W.Closed+=(o,e)=>{loadedUI=false;if(browser!=null)browser.Dispose();};
-        W.Activated+=(o,e)=>{if(loadedUI){Refresh();Publish();}};
+        W.Activated+=(o,e)=>{YieldToMatch(false);if(loadedUI){Refresh();Publish();}};
         W.Loaded+=async (o,e)=>{
             try {
                 var dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FluxDesktop","LiquidUI-BC"+(ReadOnlyMode?"-preview":""));
@@ -69,6 +69,9 @@ partial class Desktop {
                     if(closing||a.Source!=Origin)return;
                     try{
                         var msg=a.TryGetWebMessageAsString();
+                        if(loadedUI&&msg!=null&&msg.Length<8192&&msg.StartsWith("share:",StringComparison.Ordinal)){
+                            if(!ReadOnlyMode&&!demo)ShareAction(msg.Substring(6));return;
+                        }
                         if(loadedUI&&msg!=null&&msg.StartsWith("feedbackSave:",StringComparison.Ordinal)){
                             SaveFeedback(msg.Substring(13));return;
                         }
@@ -185,7 +188,7 @@ partial class Desktop {
                 {"hidden",selectHidden},{"pause",pauseSelectedBtn},{"resume",unpause},{"closeApps",clean},{"trial",startTrial},{"update",updateBtn}
             };
             var data=new {
-                page,wirelessReport,testingWifi,wifiSuspect,wifiAuto,repairingWifi,repairResult,version=Updater.CurrentVersion,repo=Updater.GetRepo(),readOnly=ReadOnlyMode,fullscreen,admin=Session.Admin,ac=Power.AC,extreme,finishing,active=session.Active,netOnly,
+                matchStats,reportRevision,sharing=ShareState(),page,wirelessReport,testingWifi,wifiSuspect,wifiAuto,repairingWifi,repairResult,version=Updater.CurrentVersion,repo=Updater.GetRepo(),readOnly=ReadOnlyMode,fullscreen,admin=Session.Admin,ac=Power.AC,extreme,finishing,active=session.Active,netOnly,
                 incomplete=session.Incomplete||(run!=null&&guardState.Text.Contains("无法")), guardGranted=run!=null&&run.Authorized, guardFailed=run!=null&&(run.Warn||run.Stopped),
                 elapsed=run==null?0:Math.Max(0,(int)(DateTime.Now-run.Start).TotalSeconds),
                 clockMs=now.Tick*1000.0/System.Diagnostics.Stopwatch.Frequency,
@@ -213,6 +216,7 @@ partial class Desktop {
                 background=cleanResult.Text,pauses=pauseLabel.Text,
                 analysis=new{title=chartHeading.Text,score=score.Select(s=>s.Text).ToArray(),finding=chartFinding.Text,conclusion=conclusion.Text,
                     cursor=cursorInfo.Text,left=timeline.Left,pick=timeline.Pick,count=timeline.Count,end=timeline.End,guide=trialStatus.Text,compare=compareText.Text,
+                    around=page!=3||study==null?null:study.Bins.Where(x=>Math.Abs(x.Index-timeline.Pick)<=10).ToArray(),
                     series=page!=3||study==null?null:study.Bins.Where(x=>x.Index>=timeline.Left&&x.Index<timeline.Left+timeline.Count).ToArray()}
             };
             var json=serializer.Serialize(data);

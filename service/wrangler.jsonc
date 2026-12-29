@@ -1,0 +1,11 @@
+{
+  "name": "flux-reports",
+  "main": "worker.mjs",
+  "compatibility_date": "2025-11-15",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "triggers": { "crons": ["15 3 * * *"] },
+  "d1_databases": [ { "binding": "DB", "database_name": "flux-reports", "database_id": "00000000-0000-4000-8000-000000000000" } ],
+  "ratelimits": [ { "name": "LIMIT", "namespace_id": "9210", "simple": { "limit": 10, "period": 60 } } ]
+}

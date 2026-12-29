@@ -1,3 +1,4 @@
+import {Fight,FeedbackBox} from './field'
 import {useDeferredValue,useRef,useState,useEffect,useLayoutEffect,useMemo} from 'react'
 import {createRoot} from 'react-dom/client'
 import {useInsertionEffect,memo} from 'react'
@@ -257,6 +258,8 @@ function Review({d,open,theme,lang}){
  <p>{a.cursor}</p>
  </>}
  </div>
+ {any&&<Fight d={d} en={en} send={send}/>}
+ <div className="panel"><FeedbackBox key={d.reportRevision} d={d} en={en} send={send} review/></div>
  {any&&<Playback d={d} theme={theme} send={send} lang={lang}/>}<div className="panel"><Line title={en?'Same-Device Multi-Run A/B':'同机多轮对比'} detail={a.compare}><Button onClick={e=>open('trial',e)}>{en?'Calibrate':'校准'}</Button></Line></div>
  </>
 }
@@ -282,15 +285,6 @@ function FocusAction({d,commit,en}){
   </Button>
   {d.readOnly&&<small>{en?'Read-only preview: clicking will not alter system settings.':'只读预览中，点击不会更改系统设置。'}</small>}
  </section>
-}
-function FeedbackBox({d,en}){
- const [text,set]=useState('')
- return <details className="feedbackBox"><summary>{en?'Report a problem':'问题反馈'}</summary>
- <p>{en?'Only your message and the Flux version are saved. Remove any personal details.':'只保存你填写的文字和 Flux 版本号。请勿填写密码或个人信息。'}</p>
- <textarea value={text} maxLength={2800} onChange={e=>set(e.target.value)} aria-label={en?'Feedback':'反馈内容'} placeholder={en?'What were you doing? What happened?':'操作了什么？实际发生了什么？'}/>
- <div className="actions"><Button disabled={!text.trim()||d.readOnly} onClick={()=>send('feedbackSave:'+text)}>{en?'Save feedback file':'保存反馈文件'}</Button>
- {d.repo&&<Button disabled={d.readOnly} onClick={()=>send('feedback')}>{en?'Open GitHub Issues':'前往 GitHub 反馈'}</Button>}</div>
- </details>
 }
 function Panel({id,d,ask,pref,change,lang,changeLang,commit,tone,selectTone,lines,toggleLines}){
  const en=lang==='en'
@@ -321,9 +315,9 @@ function Panel({id,d,ask,pref,change,lang,changeLang,commit,tone,selectTone,line
   <Line title={en?'Full Screen':'全屏显示'} detail={en?'Press F11 to toggle, Esc to exit':'F11 切换，Esc 退出'}><Switch aria-label={en?'Full Screen':'全屏显示'} checked={d.fullscreen} onCheckedChange={()=>send('full')}/></Line>
   <Line title={en?'Privileges':'权限'} detail={d.admin?(en?'Running as Administrator':'以管理员身份运行'):(en?'Running as standard user.':'当前以普通用户身份运行。')}>{!d.admin&&<Cmd d={d} id="admin">{en?'Relaunch as Admin':'管理员重启'}</Cmd>}</Line>
   <Line title={en?'Software Update':'检查更新'} detail={d.repo?d.update:(en?'Local preview · public releases pending':'本地体验版 · 暂未连接公开发布渠道')}><Cmd d={d} id="update"/></Line>
-  <FeedbackBox d={d} en={en}/>
+  <FeedbackBox d={d} en={en} send={send}/>
   <Line title={en?'Restore Snapshot':'恢复快照'} detail={d.pending?(en?'Pending temporary settings detected.':'检测到待恢复的设置。'):d.active?(en?'End active session and revert temporary tweaks.':'结束当前会话并还原临时设置。'):(en?'No pending temporary changes.':'当前没有待恢复的更改。')}><Cmd d={d} id="restore" disabled={!d.active&&!d.pending}>{en?'Restore Now':'立即恢复'}</Cmd></Line>
-  <p>Flux Liquid {d.version||'8.1.2'}　·　Windows x64　·　Glisse</p></>
+  <p>Flux Liquid {d.version||'9.0.0'}　·　Windows x64　·　Glisse</p></>
  if(id==='ranking')return <><Line title={en?'Live Upload':'实时上传'} detail={d.topUp||(en?'Start Extreme Mode to inspect app flows.':'等待极限模式开始采样。')}/><Line title={en?'Live Download':'实时下载'} detail={d.topDown||(en?'Start Extreme Mode to inspect app flows.':'等待极限模式开始采样。')}/><p>{d.guard} {d.policy}</p><Line title={en?'NIC Download':'网卡下载'} detail={d.down}/><Line title={en?'NIC Upload':'网卡上传'} detail={d.up}/></>
  if(id==='probe')return <Probe d={d} en={en}/>
  if(id==='trial')return <>
@@ -434,9 +428,26 @@ function App(){
   if(!rawD)return
   const launch=document.getElementById('opening')
   if(!launch||launch.classList.contains('ready'))return
-  const delay=reduce()?0:Math.max(0,570-performance.now())
-  const handle=setTimeout(()=>{launch.classList.add('ready');setTimeout(()=>launch.remove(),360)},delay)
-  return ()=>clearTimeout(handle)
+  const stop=()=>{window.removeEventListener('keydown',skip,true);launch.removeEventListener('click',skip)}
+  const dismiss=(fast=false)=>{
+   if(launch.classList.contains('ready'))return
+   stop()
+   if(fast||rawD.game||reduce()){launch.remove();return}
+   const logo=document.querySelector('.brand .fluxF'),mark=launch.querySelector('.fluxF')
+   if(logo&&mark){
+     const start=mark.getBoundingClientRect(),end=logo.getBoundingClientRect()
+     const x=end.left+end.width/2-start.left-start.width/2,y=end.top+end.height/2-start.top-start.height/2
+     mark.animate([{transform:'none'},{transform:'translate3d('+x+'px,'+y+'px,0) scale('+end.width/start.width+')'}],{duration:460,easing:'cubic-bezier(.42,0,.16,1)',fill:'forwards'})
+     launch.querySelector('strong').animate([{opacity:1},{opacity:0}],{duration:180,fill:'forwards'})
+   }
+   launch.classList.add('ready')
+   setTimeout(()=>launch.remove(),490)
+  }
+  const skip=e=>{if(e.type==='click'||e.key==='Escape'||e.key==='Enter'){e.preventDefault();e.stopPropagation();clearTimeout(handle);dismiss(true)}}
+  launch.addEventListener('click',skip)
+  window.addEventListener('keydown',skip,true)
+  const handle=setTimeout(()=>dismiss(),reduce()||rawD.game?0:Math.max(0,1370-performance.now()))
+  return ()=>{clearTimeout(handle);stop()}
  },[!!rawD])
  if(!d)return <div className="loading"><Brand en={en}/><Spinner/></div>
  const tabs=(en?navEn:navZh).map((label,i)=>{const Icon=navIcons[i];return {value:String(i),label,icon:<Icon/>}})

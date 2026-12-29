@@ -1,0 +1,81 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Flux · 实战看板</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f5f8;color:#172238;font:14px/1.55 'Segoe UI','Microsoft YaHei',sans-serif;font-variant-numeric:tabular-nums}main{max-width:1230px;margin:auto;padding:32px 4vw 72px}
+header,.line,nav,.filters,.tags{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header,.line{justify-content:space-between}header{padding-bottom:24px;border-bottom:1px solid #d9dfe9}
+.logo{font-size:24px;font-weight:750;letter-spacing:-1px}.logo i{background:linear-gradient(140deg,#2876f4,#1954c7);color:white;display:inline-grid;place-items:center;font:italic 900 27px Arial;width:39px;height:39px;border-radius:13px;margin-right:10px}
+nav{background:#e5e9f0;border-radius:24px;padding:4px;gap:4px}button,select,label.import{cursor:pointer;font:inherit;border:0;border-radius:22px;background:white;padding:9px 16px;color:inherit}button:hover,select:hover,label.import:hover{box-shadow:0 3px 12px #21395c1a}nav button{background:none}nav button[aria-pressed=true]{background:white;box-shadow:0 2px 6px #1021400f;color:#145dd5}button:disabled{cursor:default;opacity:.45}
+h1{font-size:34px;letter-spacing:-1.3px;margin:28px 0 2px}h2{font-size:17px;margin:0 0 15px}p,small,.sub{color:#65738a;margin:3px 0 14px}small{font-size:12px}.filters{margin:20px 0}.filters select{max-width:220px}
+.metrics,.split{display:grid;gap:14px;grid-template-columns:repeat(4,1fr)}.box,.metric{background:white;border-radius:22px;padding:20px;box-shadow:0 3px 15px #18203904;border:1px solid #18203707;min-width:0}.metric b{display:block;font-size:32px;font-weight:630;margin:8px 0 2px;letter-spacing:-1px}.metric:first-child{background:linear-gradient(125deg,#1758b7,#347cf1);color:white}.metric:first-child small{color:#daeaff}
+.split{grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);margin:15px 0}.chart{overflow-x:auto}svg{display:block;width:100%;height:auto;min-width:360px}svg text{font:12px 'Segoe UI';fill:#697890}
+.table{overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:13px}td,th{text-align:left;padding:12px 10px;border-bottom:1px solid #edf0f4}th{font-weight:500;color:#67758b}tr[data-k]{cursor:pointer}tr[data-k]:hover,tr.on{background:#edf5ff}td button{color:#155ace;background:none;padding:0} .events{display:grid;gap:9px}.event{background:#f4f7fb;border-radius:14px;padding:10px 14px}.event b{color:#175ec7;margin-right:8px}.event small{display:block;margin:3px 0} .tags span{border-radius:12px;background:#eef4fd;padding:5px 10px;color:#25569a;font-size:12px}.note{white-space:pre-wrap;overflow-wrap:anywhere}.empty{padding:32px 0;text-align:center;color:#748199}
+@media(max-width:840px){.metrics{grid-template-columns:1fr 1fr}.split{grid-template-columns:1fr}main{padding:20px}.metric b{font-size:25px}.metric{padding:14px}}
+</style><main><header><div class="logo"><i>F</i>Flux　<small>私有数据看板</small></div><nav><button id="device">本机回放</button><button id="remote">玩家反馈</button><button id="files">手动导入</button></nav><button id="refresh">↻　刷新</button></header>
+<div class="line"><div><h1 id="title">实战表现</h1><p id="source" role="status">正在读取本机数据…</p></div><label class="import">导入玩家授权的报告<input hidden type="file" multiple accept=".json" id="import"></label></div>
+<div class="filters"><select id="scene" aria-label="场景"></select><select id="problem" aria-label="问题"></select><select id="mode" aria-label="模式"></select><select id="outcome" aria-label="感受"></select><select id="gpu" aria-label="显卡"></select></div>
+<div class="metrics" id="metrics"></div><div class="split"><section class="box"><div class="line"><h2>逐局表现</h2><small><span style="color:#2768cf">●</span> 平均 FPS　<span style="color:#ed8745">●</span> 1% Low</small></div><div class="chart" id="chart"></div><small>按采样时间排列，最多 30 局。缺测留空。</small></section><section class="box"><h2>场景与模式对比</h2><div class="table" id="groups"></div><small>各组显示中位数。设备和地图不同会影响结果，组间差异不能视为优化增幅。</small></section></div>
+<section class="box"><h2>记录明细</h2><div id="rows" class="table"></div></section>
+<div id="details"></div><small>记录条数不等同于玩家人数。时间线取前台游戏采样，长帧指超过 16.67 ms 的帧。公网探测与游戏服务器延迟分开解读。</small></main>
+<script>
+const $=id=>document.getElementById(id), token=location.hash.slice(1)||sessionStorage.getItem('key')
+if(token)sessionStorage.setItem('key',token)
+history.replaceState(null,'','/')
+const label={ranked:'排位',practice:'训练场',casual:'普通匹配',deathmatch:'死斗',custom:'自定义',unknown:'未标记',unspecified:'未标记',fight:'团战',skills:'技能爆发',duel:'遇敌',turn:'转视角',late:'长时间游戏',network:'网络',crash:'崩溃或安装',other:'其他',better:'明显提升',slight:'略有提升',same:'无改善',worse:'变差',baseline:'原始',extreme:'极限',partial:'部分生效',manual:'手动',auto:'自动',local:'本机'}
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
+const L=x=>esc(Object.hasOwn(label,x)?label[x]:x||'—')
+const valid=n=>Number.isFinite(n)&&n>=0, f=(n,d=1)=>valid(n)?Number(n.toFixed(d)):'—', med=list=>{let a=list.filter(valid).sort((x,y)=>x-y),m=a.length>>1;return a.length?(a[m]+a[(a.length-1)>>1])/2:-1}
+const table=(columns,data,click=false)=>'<table><thead><tr>'+columns.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+data.map((row,i)=>'<tr '+(click?'data-k="'+i+'"':'')+'>'+row.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table>'
+const time=n=>valid(n)?Math.floor(n/60)+':'+String(n%60).padStart(2,'0'):'—'
+let all=[],list=[],imports=[],source='local',counter=0
+const filters={scene:'全部场景',problem:'所有问题',mode:'全部模式',outcome:'全部感受',gpu:'全部显卡'}
+const value=(r,k)=>k==='gpu'?r.hardware?.gpu:k==='mode'?r.stats?.mode:r[k]
+for(const id in filters)$(id).onchange=render
+async function load(which){
+ const seq=++counter;source=which
+ for(const [id,x] of Object.entries({device:'local',remote:'cloud',files:'import'}))$(id).setAttribute('aria-pressed',which===x)
+ $('title').textContent=which==='local'?'本机实战表现':which==='cloud'?'玩家体验反馈':'本地导入的反馈'
+ all=[];$('source').textContent='读取中…'
+ try{
+ const response=which==='import'?{rows:imports}:await fetch('/'+which,{headers:{Authorization:'Bearer '+token}}).then(r=>{if(!r.ok)throw Error();return r.json()})
+ if(seq!==counter)return
+ all=response.rows
+ $('source').textContent=which==='local'?'从这台电脑读取最近 200 份回放，仅本机可见。'+(response.connected?'已配置私有后台，点击「玩家反馈」读取。':'云端接收尚未连接。'):which==='cloud'?'近 30 天内最新 1,000 条自愿提交的报告。场景由玩家标记。':'仅在此页面分析，刷新浏览器后清空。'
+ }catch{if(seq!==counter)return;$('source').textContent=which==='cloud'?'私有后台未连接或暂不可用。可先导入玩家同意分享的 JSON。':'连接已失效，请重新打开桌面看板。'}
+ for(const [k,title] of Object.entries(filters)){
+  $(k).replaceChildren(new Option(title,''))
+  for(const v of new Set(all.map(r=>value(r,k)).filter(x=>typeof x==='string'&&x.length)))$(k).add(new Option(Object.hasOwn(label,v)?label[v]:v,v))
+ }
+ render()
+}
+function render(){
+ list=all.filter(r=>Object.keys(filters).every(k=>!$(k).value||value(r,k)===$(k).value))
+ const data=list.map(x=>x.stats).filter(Boolean), marks=list.filter(r=>['better','slight','same','worse'].includes(r.outcome))
+ const m=k=>f(med(data.map(r=>r[k])))
+ $('metrics').innerHTML=[['记录',list.length,data.length+' 份包含帧率'],['平均帧率 · FPS',m('fps'),'各局平均帧率的中位数'],['1% Low',m('low'),'0.1% Low　'+m('tail')],['无改善或变差',marks.filter(x=>['same','worse'].includes(x.outcome)).length,marks.length+' 份有效评价']].map(([k,v,t])=>'<div class="metric">'+k+'<b>'+v+'</b><small>'+t+'</small></div>').join('')
+ let a=data.slice(0,30).reverse(),max=Math.max(60,...a.flatMap(x=>[x.fps,x.low]).filter(valid)),w=500/Math.max(1,a.length)
+ $('chart').innerHTML=a.length?'<svg viewBox="0 0 550 205">'+[0,.5,1].map(q=>'<path stroke="#ecf0f6" d="M42 '+(172-q*150)+'h500"/><text x="4" y="'+(176-q*150)+'">'+Math.round(max*q)+'</text>').join('')+a.map((x,i)=>['fps','low'].map((k,j)=>!valid(x[k])?'':'<rect rx="3" x="'+(42+w*i+w*(.17+.35*j))+'" y="'+(172-x[k]/max*150)+'" width="'+Math.min(33,w*.31)+'" height="'+x[k]/max*150+'" fill="'+(j?'#f19355':'#397fea')+'"><title>'+k+' · '+f(x[k])+'</title></rect>').join('')).join('')+'</svg>':'<div class="empty">暂无实测数据</div>'
+ const groups=new Map()
+ for(const r of list){const k=L(r.scene)+' · '+L(r.stats?.mode);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(r)}
+ $('groups').innerHTML=table(['场景','记录','1% Low','长帧/分钟'],Array.from(groups,([k,g])=>[k,g.length,f(med(g.map(x=>x.stats?.low))),f(med(g.map(x=>x.stats?.seconds>0?x.stats.severe*60/x.stats.seconds:-1)))]))
+ $('rows').innerHTML=list.length?table(['时间','场景','模式','问题','感受','平均 FPS','1% Low','最慢帧 ms','公网 P95 ms'],list.map((r,i)=>{let s=r.stats||{};return ['<button>'+esc(r.created?new Date(r.created).toLocaleString('zh-CN',{hour12:false}):'导入 '+(i+1))+'</button>',L(r.scene),L(s.mode),L(r.problem),L(r.outcome),f(s.fps),f(s.low),f(s.worst),f(s.p95)]}),true):'<div class="empty">没有符合条件的记录</div>'
+ $('rows').querySelectorAll('tr[data-k]').forEach(row=>row.onclick=()=>detail(+row.dataset.k))
+ detail(0)
+}
+function detail(i){
+ const r=list[i];if(!r){$('details').innerHTML='';return}
+ $('rows').querySelectorAll('tr[data-k]').forEach(row=>row.classList.toggle('on',+row.dataset.k===i))
+ const s=r.stats||{},h=r.hardware||{}
+ $('details').innerHTML='<div class="split"><section class="box"><h2>反馈详情　'+L(r.kind)+'</h2><div class="tags">'+[r.version,L(r.scene),L(r.problem),L(r.outcome),time(r.at)].map(v=>'<span>'+esc(v)+'</span>').join('')+'</div><p class="note">'+esc(r.note||'没有补充文字')+'</p><p class="note">'+esc([h.cpu,h.gpu,h.memory,h.display,h.driver].filter(Boolean).join(' · '))+'</p><p>有效画面 '+f(s.seconds)+' 秒 · 长帧 '+f(s.severe)+' 次 · 公网探测未响应 '+f(s.missing)+' %</p></section><section class="box"><h2>卡顿片段　<small>时间 · 最慢帧 · 当秒帧率</small></h2><div class="events">'+(s.events||[]).map(e=>'<div class="event"><b>'+time(e.at)+'</b> '+f(e.worst,2)+' ms　'+f(e.fps)+' FPS<small>CPU 最忙核心 '+f(e.hot)+'%　GPU '+f(e.gpu)+'%　公网 '+f(e.wan)+' ms　'+(e.thermal?'热限制':'')+'</small></div>').join('')+'</div></section></div>'
+}
+$('device').onclick=()=>load('local');$('remote').onclick=()=>load('cloud');$('files').onclick=()=>load('import');$('refresh').onclick=()=>load(source)
+$('import').onchange=async e=>{
+ let bad=0
+ for(const file of [...e.target.files].slice(0,100))try{
+  if(file.size>20000)throw Error()
+  const r=JSON.parse(await file.text())
+  if(!r||typeof r.version!=='string'||typeof r.note!=='string'||r.stats&&(!Array.isArray(r.stats.events)||r.stats.events.some(x=>!x||typeof x!=='object'))||['scene','problem','outcome','kind'].some(k=>typeof r[k]!=='string')||Object.values(r.hardware||{}).some(v=>typeof v!=='string')||r.stats&&typeof r.stats.mode!=='string')throw Error()
+  imports.push({...r,created:null})
+ }catch{bad++}
+ e.target.value='';await load('import');if(bad)$('source').textContent+=' 已跳过 '+bad+' 份格式不符的报告。'
+}
+load('local')
+</script></html>

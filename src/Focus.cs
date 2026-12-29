@@ -91,17 +91,35 @@ static class ExtremeKernel {
         return (before>0&&after>before)?(int)Math.Round(after-before):0;
     }
 
+    static int gameId;
+    static DateTime gameStart;
+    static ProcessPriorityClass previousClass;
     public static void BoostGamePriority(bool active){
-#if QA
-        return;
-#else
-        if(!active)return;
-        foreach(var g in new[]{Sensors.Game,"TOTClient-Win64-Shipping","cs2","r5apex"})
-            foreach(var p in Process.GetProcessesByName(g))using(p)try{
-                if(p.PriorityClass!=ProcessPriorityClass.High)p.PriorityClass=ProcessPriorityClass.High;
-            }catch{}
+#if !QA
+        if(!active){
+            if(gameId==0)return;
+            try{
+                using(var p=Process.GetProcessById(gameId)){
+                    if(p.StartTime==gameStart&&p.PriorityClass==ProcessPriorityClass.High)
+                        p.PriorityClass=previousClass;
+                }
+            }catch(ArgumentException){}catch(InvalidOperationException){}
+            finally{gameId=0;}
+            return;
+        }
+        if(gameId!=0)return;
+        using(var self=Process.GetCurrentProcess())
+        foreach(var p in Process.GetProcessesByName(Sensors.Game))using(p)try{
+            if(p.SessionId!=self.SessionId||gameId!=0)continue;
+            var original=p.PriorityClass;
+            if(original==ProcessPriorityClass.High||original==ProcessPriorityClass.RealTime)continue;
+            var started=p.StartTime;
+            p.PriorityClass=ProcessPriorityClass.High;
+            previousClass=original;gameStart=started;gameId=p.Id;
+        }catch{}
 #endif
     }
+
 }
 
 static class Power {
@@ -279,8 +297,9 @@ class Session {
         if(TimerBoosted){ExtremeKernel.ReleaseExtremeTimer();TimerBoosted=false;}
         Active=Seen=false;
         var restored=new List<string>();var warnings=new List<string>();
+        try{ExtremeKernel.BoostGamePriority(false);}catch{warnings.Add("游戏进程优先级未能恢复");}
         using(var k=Registry.CurrentUser.OpenSubKey(Store)){
-            if(k==null)return "专注已结束";
+            if(k==null)return warnings.Count>0?String.Join("、",warnings):"专注已结束";
             foreach(var key in k.GetValueNames().OrderBy(x=>x=="Plan"?1:0)){
                 try{
                     string val=(string)k.GetValue(key);bool ok=false,skip=false;

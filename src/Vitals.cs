@@ -83,10 +83,15 @@ partial class Desktop {
     void VitalTick(Sample s){
         cores.Poll(s);
         s.Logical=cores.Values.Select(v=>v<0?-1:(int)Math.Round(v)).ToArray();
-        if(extreme||W.IsVisible)ReadHeat();
-        if(extreme&&s.Game)ReadBoard();
-        s.GpuTemp=board.Temp;s.Thermal=board.Thermal;s.CpuTemp=cpuDegrees;
-        if(W.IsVisible&&(!extreme||W.IsActive))PaintCores(s);
+        if(s.Game&&!W.IsActive){
+            // Avoid WMI and spawning nvidia-smi during gameplay.
+            s.GpuTemp=BoardSensor.Read(out s.Thermal);
+        }else{
+            if(extreme||W.IsVisible)ReadHeat();
+            if(extreme&&s.Game)ReadBoard();
+            s.GpuTemp=board.Temp;s.Thermal=board.Thermal;s.CpuTemp=cpuDegrees;
+        }
+        if(W.IsVisible&&(!s.Game||W.IsActive))PaintCores(s);
     }
     void PaintCores(Sample s){
         corePlot.Values=cores.Values;corePlot.InvalidateVisual();

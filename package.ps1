@@ -2,12 +2,12 @@ param([switch]$UseCurrentBuild)
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 if (-not $UseCurrentBuild) { & .\build.ps1 }
-$folder = 'release-8.1.2'
-$zip = 'Flux-Liquid-8.1.2-Windows-x64.zip'
+$folder = 'release-9.0.0'
+$zip = 'Flux-Liquid-9.0.0-Windows-x64.zip'
 if ((Test-Path -LiteralPath $folder) -or (Test-Path -LiteralPath $zip)) {
     $suffix = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
-    $folder = "release-8.1.2-$suffix"
-    $zip = "Flux-Liquid-8.1.2-Windows-x64-$suffix.zip"
+    $folder = "release-9.0.0-$suffix"
+    $zip = "Flux-Liquid-9.0.0-Windows-x64-$suffix.zip"
 }
 New-Item -ItemType Directory -Path $folder | Out-Null
 $files = @('Flux.exe','PresentMon-2.6.1-x64.exe','Microsoft.Web.WebView2.Core.dll',
