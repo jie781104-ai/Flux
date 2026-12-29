@@ -2,6 +2,12 @@ import React,{useState,useLayoutEffect,useRef,useMemo} from 'react'
 import {Button} from 'glisse'
 import {Activity,Radio,ArrowDownUp,Cpu,ChevronRight,Pause,Play,Expand,Shrink} from 'lucide-react'
 import {remaining,ok,stats,gapLimit,inkProgress,sample} from './timeline.mjs'
+// Only animated plot pixels are coalesced. Sampling, labels, gestures and the dock
+// are independent of the plot paint budget. Inactive windows paint once per reading.
+let lastInteraction=performance.now()
+const interact=()=>{lastInteraction=performance.now()}
+for(const event of ['pointermove','pointerdown','keydown','wheel','focus'])
+ window.addEventListener(event,interact,{passive:true})
 const colors=['var(--wave)','var(--sea)','var(--iris)']
 const txt=(v,p=0)=>ok(v)?v.toFixed(p):'—'
 const clip=(x,l,h)=>Math.max(l,Math.min(h,x))
@@ -254,11 +260,11 @@ function Scope({type,series,span,cursor,move,lock,toggle,big=false,theme,review=
    const canvas=ref.current, frame=draw(canvas,{type,series,summary,span,theme,big,mark:nearest,mask,review,en})
    if(!frame)return
    const motion=matchMedia('(prefers-reduced-motion: reduce)')
-   const live=!(review||lock||d.reviewing||cursor!=null||d.game&&!document.hasFocus())
+   const live=d.hostActive!==false&&!(review||lock||d.reviewing||cursor!=null||d.game&&!document.hasFocus())
    const clock=d.timeline, old=windowRef.current
    const previousLimit=old.type===type?clip(old.limit,frame.minimum,frame.limit*1.95):frame.limit
    const start=performance.now(),prior=old.span, covered=!!document.querySelector('dialog[open]:not([data-active=false])')
-   let raf=0,onscreen=true
+   let raf=0,onscreen=true,painted=-Infinity
    // Skip redundant compositing under the two frequently opened modal sheets.
    // The host keeps collecting every sample, and dismissal redraws the latest data.
    function tick(time){
@@ -269,6 +275,11 @@ function Scope({type,series,span,cursor,move,lock,toggle,big=false,theme,review=
      const lag=active?remaining(clock,time):0
      const shown=span+(prior-span)*(1-t*t*(3-2*t))
      const limit=frame.limit+(previousLimit-frame.limit)*(1-t*t*(3-2*t))
+     if(active&&lag>0&&time-lastInteraction>8000&&time-painted<15.5&&prior===span){
+       raf=requestAnimationFrame(tick)
+       return
+     }
+     painted=time
      windowRef.current={span:shown,lag,type,limit}
      frame(lag,shown,limit)
      if(active&&(lag>.0002||t<1&&(prior!==span||previousLimit!==frame.limit)))raf=requestAnimationFrame(tick)
@@ -280,7 +291,7 @@ function Scope({type,series,span,cursor,move,lock,toggle,big=false,theme,review=
    })
    observer.observe(canvas)
    return ()=>{observer.disconnect();cancelAnimationFrame(raf)}
- },[type,series,summary,span,theme,big,nearest,cursor==null,mask,size,lock,d.reviewing,d.timeline,d.game,review,en])
+ },[type,series,summary,span,theme,big,nearest,cursor==null,mask,size,lock,d.reviewing,d.timeline,d.game,d.hostActive,review,en])
  const seek=e=>{
    const rect=ref.current.getBoundingClientRect(), {span:range,lag}=windowRef.current
    const scale=rect.width/ref.current.clientWidth

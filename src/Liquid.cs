@@ -32,6 +32,7 @@ partial class Desktop {
         browser=new WebView2{DefaultBackgroundColor=System.Drawing.Color.FromArgb(245,246,248),AllowExternalDrop=false};
         W.Content=browser;
         W.Closed+=(o,e)=>{loadedUI=false;if(browser!=null)browser.Dispose();};
+        W.Deactivated+=(o,e)=>{if(loadedUI&&!closing)Publish();};
         W.Activated+=(o,e)=>{YieldToMatch(false);if(loadedUI){Refresh();Publish();}};
         W.Loaded+=async (o,e)=>{
             try {
@@ -192,7 +193,7 @@ partial class Desktop {
                 {"hidden",selectHidden},{"pause",pauseSelectedBtn},{"resume",unpause},{"closeApps",clean},{"trial",startTrial},{"update",updateBtn}
             };
             var data=new {
-                matchStats,reportRevision,sharing=ShareState(),quietMatch=QuietMatch,page,wirelessReport,testingWifi,wifiSuspect,wifiAuto,repairingWifi,repairResult,version=Updater.CurrentVersion,repo=Updater.GetRepo(),readOnly=ReadOnlyMode,fullscreen,admin=Session.Admin,ac=Power.AC,extreme,finishing,active=session.Active,netOnly,
+                hostActive=W.IsActive,matchStats,reportRevision,sharing=ShareState(),quietMatch=QuietMatch,page,wirelessReport,testingWifi,wifiSuspect,wifiAuto,repairingWifi,repairResult,version=Updater.CurrentVersion,repo=Updater.GetRepo(),readOnly=ReadOnlyMode,fullscreen,admin=Session.Admin,ac=Power.AC,extreme,finishing,active=session.Active,netOnly,
                 incomplete=session.Incomplete||(run!=null&&guardState.Text.Contains("无法")), guardGranted=run!=null&&run.Authorized, guardFailed=run!=null&&(run.Warn||run.Stopped),
                 elapsed=run==null?0:Math.Max(0,(int)(DateTime.Now-run.Start).TotalSeconds),
                 clockMs=now.Tick*1000.0/System.Diagnostics.Stopwatch.Frequency,

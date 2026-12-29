@@ -9,7 +9,7 @@ try {
     $js=[IO.File]::ReadAllText($site)
     $pattern="(?m)^const repo='[A-Za-z0-9_./-]*'"
     if([regex]::Matches($js,$pattern).Count -ne 1){throw 'Unknown channel format'}
-    $Repository | Set-Content -Encoding ascii -LiteralPath assets\channel.txt
+    [IO.File]::WriteAllText((Join-Path $PSScriptRoot "assets\channel.txt"),$Repository+"`n",[Text.Encoding]::ASCII)
     if(!(Test-Path preview)){New-Item -ItemType Directory -Path preview|Out-Null}
     & .\build.ps1
     & .\package.ps1 -UseCurrentBuild
