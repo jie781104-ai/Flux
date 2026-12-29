@@ -1,0 +1,226 @@
+using System;
+using System.IO;
+using System.Reflection;
+using System.Linq;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Controls;
+using System.Web.Script.Serialization;
+using System.Collections.Generic;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Wpf;
+
+namespace Flux {
+partial class Desktop {
+    // Keep the session controller, commands and rollback path shared with the native view.
+    // The UI can only send a fixed verb and an optional numeric index, never paths or commands.
+    public static bool ReadOnlyMode;
+    const string Origin="https://flux.invalid/";
+    WebView2 browser;
+    bool loadedUI,noticeCaution,englishUI;
+    int noticeId;
+    List<Finding> detected=new List<Finding>();
+    List<object> checks=new List<object>();
+    readonly JavaScriptSerializer serializer=new JavaScriptSerializer();
+    readonly string[] optionNames={"auto","yield","limit","sync","fast","wifi","game","dvr","both","extra"};
+    CheckBox[] Options {get{return new[]{auto,yieldApps,smartLimit,allowSync,fast,wireless,gaming,dvr,limitOnOptimize,extra};}}
+    void AttachLiquid(){
+        W.Title="Flux  ·  "+(ReadOnlyMode?"只读预览":"游戏性能中心");
+        W.MinWidth=Math.Min(W.MinWidth,740);
+        W.MinHeight=Math.Min(W.MinHeight,540);
+        if(!ReadOnlyMode)W.WindowState=WindowState.Maximized;
+        browser=new WebView2{DefaultBackgroundColor=System.Drawing.Color.FromArgb(245,246,248),AllowExternalDrop=false};
+        W.Content=browser;
+        W.Closed+=(o,e)=>{loadedUI=false;if(browser!=null)browser.Dispose();};
+        W.Activated+=(o,e)=>{if(loadedUI){Refresh();Publish();}};
+        W.Loaded+=async (o,e)=>{
+            try {
+                var dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FluxDesktop","LiquidUI-BC"+(ReadOnlyMode?"-preview":""));
+                #if FILM
+                dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FluxDesktop","Liquid8-record");
+#endif
+                var env=await CoreWebView2Environment.CreateAsync(null,dir);
+                if(closing)return;
+                await browser.EnsureCoreWebView2Async(env);
+                if(closing)return;
+                var view=browser.CoreWebView2;
+                view.Settings.AreDevToolsEnabled=false;
+                view.Settings.AreHostObjectsAllowed=false;
+                view.Settings.IsStatusBarEnabled=false;
+                view.Settings.AreDefaultContextMenusEnabled=false;
+                view.Settings.IsZoomControlEnabled=false;
+                view.Settings.AreBrowserAcceleratorKeysEnabled=false;
+                view.Settings.IsGeneralAutofillEnabled=false;
+                view.Settings.IsPasswordAutosaveEnabled=false;
+                view.NewWindowRequested+=(s,a)=>a.Handled=true;
+                view.PermissionRequested+=(s,a)=>a.State=CoreWebView2PermissionState.Deny;
+                view.NavigationStarting+=(s,a)=>{a.Cancel=a.Uri!=Origin;};
+                view.AddWebResourceRequestedFilter("*",CoreWebView2WebResourceContext.All);
+                view.WebResourceRequested+=(s,a)=>{
+                    var uri=a.Request.Uri;
+                    string file=uri==Origin?"index.html":uri==Origin+"app.js"?"app.js":uri==Origin+"style.css"?"style.css":
+                        uri==Origin+"day.png"?"day.png":uri==Origin+"night.png"?"night.png":"";
+                    if(file==""){a.Response=env.CreateWebResourceResponse(null,403,"Blocked","");return;}
+                    string mime=file=="app.js"?"application/javascript":file=="style.css"?"text/css":file=="index.html"?"text/html":"image/png";
+                    var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream(file);
+                    a.Response=env.CreateWebResourceResponse(stream,200,"OK","Content-Type: "+mime+"\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff");
+                };
+                view.WebMessageReceived+=(s,a)=>{
+                    if(closing||a.Source!=Origin)return;
+                    try{
+                        var msg=a.TryGetWebMessageAsString();
+                        if(loadedUI&&msg!=null&&msg.StartsWith("feedbackSave:",StringComparison.Ordinal)){
+                            SaveFeedback(msg.Substring(13));return;
+                        }
+                        if(msg==null||msg.Length>72)return;
+                        if(msg=="ready")loadedUI=true;
+                        else if(loadedUI)DispatchLiquid(msg);
+                        Publish();
+                    }catch(Exception x){Note(x.GetBaseException().Message);}
+                };
+                view.ProcessFailed+=(s,a)=>{
+                    if(!closing&&a.ProcessFailedKind==CoreWebView2ProcessFailedKind.RenderProcessExited){loadedUI=false;view.Reload();}
+                };
+                view.Navigate(Origin);
+                await System.Threading.Tasks.Task.Delay(9500);
+                if(!loadedUI&&!closing)Fallback("界面未完成加载。请确认 WebView2 运行时可用。");
+            }catch(Exception ex){if(!closing)Fallback(ex.GetBaseException().Message);}
+        };
+    }
+    void Fallback(string reason){
+        if(browser!=null)browser.Dispose();
+        browser=null;loadedUI=false;
+        MessageBox.Show(W,reason,"Flux");W.Close();
+    }
+    static void Click(Button b){if(b!=null&&b.IsEnabled)b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));}
+    void DispatchLiquid(string msg){
+        var p=msg.Split(':');int i=-1;
+        if(p.Length>1&&!Int32.TryParse(p[1],out i))return;
+        switch(p[0]){
+            case "page":if(i>=0&&i<4)Switch(i);return;
+            case "lang":englishUI=(i==1);W.Title="Flux  ·  "+(ReadOnlyMode?(englishUI?"Read-Only Preview":"只读预览"):(englishUI?"Game Performance Center":"游戏性能中心"));return;
+            case "theme":if(dark!=(i==1)){Colors(i==1);browser.DefaultBackgroundColor=i==1?System.Drawing.Color.FromArgb(23,24,27):System.Drawing.Color.FromArgb(245,246,248);}return;
+            case "full":FullScreen();return;
+            case "escape":if(fullscreen)FullScreen();return;
+            case "period":if(!reviewing&&(i==60||i==300)&&period!=i)TogglePeriod();return;
+            case "replay":if(replay.Visibility==Visibility.Visible)Click(replay);return;
+            case "dismiss":banner.Visibility=Visibility.Collapsed;return;
+            case "help":TrialHelp();return;
+            case "explain":Explain();return;
+            case "recent":LastStudy(i==1);return;
+            case "prev":Pan(-1);return;
+            case "next":Pan(1);return;
+            case "slow":Jump(true);return;
+            case "low":Jump(false);return;
+            case "drop":
+                var b=study==null?null:study.Bins.Where(x=>x.Dropped>0).OrderByDescending(x=>x.Dropped).FirstOrDefault();
+                if(b!=null)timeline.Go(b.Index);else Note("本轮未记录到未显示帧。");return;
+            case "range":Click(rangeButton);return;
+            case "seek":timeline.Go(i);return;
+            case "node":if(choice.IsEnabled&&i>=0&&i<choice.Items.Count){choice.SelectedIndex=i;Refresh();}return;
+            case "compare":Click(compareButton);return;
+            case "reset":ResetComparison();return;
+            case "wireless":CheckWireless();return;
+            case "wifiAuto":wifiAuto=i==1;return;
+            case "scan":Click(scanBtn);return;
+            case "inspect":Click(findApps);return;
+            case "smart":Click(selectSmart);return;
+            case "hidden":Click(selectHidden);return;
+            case "pick":if(backgroundList.IsEnabled&&i>=0&&i<apps.Count&&apps[i].Pick.IsEnabled)apps[i].Pick.IsChecked=p.Length==3&&p[2]=="1";return;
+        }
+        if(ReadOnlyMode&&p[0]!="option"&&p[0]!="app"){Tell("当前为只读预览","退出正在运行的其他版本后，打开新版 Flux.exe 即可使用此操作。");return;}
+        if(finishing)return;
+        switch(p[0]){
+            case "option":if(i>=0&&i<optionNames.Length&&Options[i].IsEnabled&&p.Length==3){
+                Options[i].IsChecked=p[2]=="1";RefreshRecommendDetails();
+                if(!session.Active&&lastScan!=DateTime.MinValue)batchResult.Text=PlanLabel();
+            }break;
+            case "app":if(limitApp.IsEnabled&&i>=0&&i<limitApp.Items.Count)limitApp.SelectedIndex=i;break;
+            case "extreme":if(!extreme&&trial==null)Click(burst);break;
+            case "focus":if(!extreme)Click(focus);break;
+            case "restore":if(session.Active||Session.Pending)Restore();break;
+            case "record":Click(record);break;
+            case "report":Click(reports);break;
+            case "memory":Click(purgeBtn);break;
+            case "network":Click(networkOptimize);break;
+            case "dns":Click(dnsButton);break;
+            case "limit":Click(limitButton);break;
+            case "optimize":Click(optimize);break;
+            case "pause":Click(pauseSelectedBtn);break;
+            case "resume":Click(unpause);break;
+            case "closeApps":Click(clean);break;
+            case "trial":Click(startTrial);break;
+            case "update":Click(updateBtn);break;
+            case "admin":if(!Session.Admin)Elevate();break;
+            case "display":Settings("ms-settings:display-advanced");break;
+            case "gpu":Settings("ms-settings:display-advancedgraphics");break;
+            case "internet":Settings("ms-settings:network-status");break;
+            case "fixWifi":RepairWireless();break;
+            case "feedback":OpenFeedback();break;
+            case "finding":
+                if(i<0||i>=detected.Count)return;
+                var link=detected[i].Link;
+                if(link=="tune")Switch(1);
+                else if(link=="capture")Click(record);
+                else if(link!=null&&link.StartsWith("ms-settings:"))Settings(link);
+                break;
+        }
+    }
+
+    void Publish(){
+        if(closing||!loadedUI||!W.IsVisible||browser==null)return;
+        try{
+            var history=sys.Data;
+            var now=history.LastOrDefault()??new Sample();
+            var last=samples.LastOrDefault()??now;
+            var view=net.Data;
+            var matching=new HashSet<Sample>(view);
+            bool ping=now.Id!=""&&now.Target!=""&&(reviewing||target==now.Target);
+            var summary=new Summary(view.Select(r=>r.Net));
+            var opts=Options;
+            var options=Enumerable.Range(0,opts.Length).ToDictionary(i=>optionNames[i],i=>new{value=opts[i].IsChecked==true,disabled=!opts[i].IsEnabled,index=i});
+            var buttons=new Dictionary<string,Button>{
+                {"extreme",burst},{"record",record},{"network",networkOptimize},{"compare",compareButton},{"limit",limitButton},
+                {"memory",purgeBtn},{"dns",dnsButton},{"scan",scanBtn},{"optimize",optimize},{"inspect",findApps},{"smart",selectSmart},
+                {"hidden",selectHidden},{"pause",pauseSelectedBtn},{"resume",unpause},{"closeApps",clean},{"trial",startTrial},{"update",updateBtn}
+            };
+            var data=new {
+                page,wirelessReport,testingWifi,wifiSuspect,wifiAuto,repairingWifi,repairResult,version=Updater.CurrentVersion,repo=Updater.GetRepo(),readOnly=ReadOnlyMode,fullscreen,admin=Session.Admin,ac=Power.AC,extreme,finishing,active=session.Active,netOnly,
+                incomplete=session.Incomplete||(run!=null&&guardState.Text.Contains("无法")), guardGranted=run!=null&&run.Authorized, guardFailed=run!=null&&(run.Warn||run.Stopped),
+                elapsed=run==null?0:Math.Max(0,(int)(DateTime.Now-run.Start).TotalSeconds),
+                clockMs=now.Tick*1000.0/System.Diagnostics.Stopwatch.Frequency,
+                pending=!session.Active&&Session.Pending,recording=capture!=null,recordPending,testing=trial!=null,game=last.Game,options,
+                disabled=buttons.Where(k=>!k.Value.IsEnabled).Select(k=>k.Key).ToArray(),
+                labels=buttons.Where(k=>k.Value.Content is string).ToDictionary(k=>k.Key,k=>k.Value.Content as string),
+                status=status.Text,noticeId,caution=noticeCaution,banner=banner.Visibility==Visibility.Visible?bannerTitle.Text:"",body=bannerBody.Text,
+                model=hw.Model,cpu=cpuText.Text,gpu=gpuText.Text,ram=hw.Memory,display=hw.Video,driver=hw.Driver,update=updateTag.Text,
+                wifi=last.Wifi,adapter=last.Adapter,signal=last.Signal,core=cores.Values,coreStatus=coreStatus.Text,heat=heatStatus.Text,
+                gpuPower=board.Watt,gpuTemp=board.Temp,gpuClock=board.Clock,vram=board.Used,cap=board.Cap,maxW=board.Max,timer=resolutionMs,
+                activity=activity.Text,load=loadInfo.Text,ready=gameReady.Text,sessionInfo=notice.Text,
+                stats=new {last.Cpu,last.Gpu,last.Mem,last.Free,last.Total,last.CpuTemp},
+                period,reviewing,canReplay=replay.Visibility==Visibility.Visible,frameInfo=sysStats.Text,frameValue=sysValue.Text,frameNote=sysFooter.Text,
+                rows=history.Select(r=>new {t=r.Time.ToString("HH:mm:ss"),age=Math.Round((now.Tick-r.Tick)/(double)System.Diagnostics.Stopwatch.Frequency,5),
+                    cpu=r.Cpu,gpu=r.Gpu,ram=r.Mem,fps=r.Fps,frame=r.Frame,worst=r.Worst,cores=r.Logical,hot=r.Hot,
+                    net=ping&&matching.Contains(r)?r.Net:-2,lan=ping&&matching.Contains(r)?r.Lan:-2,alt=ping&&matching.Contains(r)?r.Alt:-2,
+                    up=matching.Contains(r)?r.Up:-1,down=matching.Contains(r)?r.Down:-1}).ToArray(),
+                targets=choice.Items.Cast<string>().ToArray(),node=choice.SelectedIndex,nodeLocked=!choice.IsEnabled,app=limitApp.SelectedIndex,appsList=UploadLimit.Apps,appLocked=!limitApp.IsEnabled,
+                ping,summary,networkState=netState.Text,down=downDetails.Text,up=upDetails.Text,volume=totalVolumeText.Text,
+                link=linkState.Text,metrics=linkMetrics.Text,advice=linkAdvice.Text,loss=lossTitle.Text,lossDetail=lossDetail.Text,lossAdvice=lossAdvice.Text,
+                topUp=topUp.Text,topDown=topDown.Text,guard=guardState.Text,policy=netGuard.Text,baseline=comparison.Text,dns=dnsInfo.Text,limit=limitInfo.Text,network=netResult.Text,
+                scanned=lastScan!=DateTime.MinValue,audit=auditState.Text,plan=batchResult.Text,checks,findings=detected,estimate=estimate.Text,hint=estimateHint.Text,
+                tasks=page!=2?null:apps.Select(a=>new{a.Display,a.Category,a.Hidden,a.Cpu,a.Gpu,a.ProcessCount,a.ActionText,mb=a.Memory/1048576.0,
+                    pick=a.Pick.IsChecked==true,disabled=!a.Pick.IsEnabled||!backgroundList.IsEnabled,a.Suggested,a.CanPause,a.CanClose}).ToArray(),
+                background=cleanResult.Text,pauses=pauseLabel.Text,
+                analysis=new{title=chartHeading.Text,score=score.Select(s=>s.Text).ToArray(),finding=chartFinding.Text,conclusion=conclusion.Text,
+                    cursor=cursorInfo.Text,left=timeline.Left,pick=timeline.Pick,count=timeline.Count,end=timeline.End,guide=trialStatus.Text,compare=compareText.Text,
+                    series=page!=3||study==null?null:study.Bins.Where(x=>x.Index>=timeline.Left&&x.Index<timeline.Left+timeline.Count).ToArray()}
+            };
+            var json=serializer.Serialize(data);
+#if LOOK
+            if(page==0)File.WriteAllText("tests/fixture.json",json);
+#endif
+            browser.CoreWebView2.PostWebMessageAsJson(json);
+        }catch(Exception e){System.Diagnostics.Trace.WriteLine(e.Message);Note("刷新界面失败："+e.Message);}
+    }
+}
+}

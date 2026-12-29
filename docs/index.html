@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Flux for Windows 将游戏帧率、硬件负载与网络延迟对齐到同一条时间线，支持无线诊断和按需修复。">
+<title>Flux · 游戏性能中心</title>
+<link rel="icon" href="media/mark.png">
+<link rel="stylesheet" href="font.css">
+<link rel="stylesheet" href="site.css">
+<script defer src="samples.js"></script><script defer src="site.js"></script>
+</head>
+<body>
+<header><nav><a class="logo" href="#start"><img alt="" src="media/mark.png">Flux</a>
+<div class="midd"><a href="#inside" data-en="Features">功能</a><a href="#install" data-en="Install">安装</a><a href="#release" data-en="Updates">版本更新</a><a href="#help" data-en="Support">反馈</a></div>
+<button id="language" data-en="简体中文">English</button></nav></header>
+<main>
+<section id="start"><div class="wrap opening">
+<div class="intro">
+<h1 class="ts-title"><span data-en="Frame drop">是掉帧，</span><br><span data-en="or lag?">还是延迟？</span></h1>
+<p data-en="Review frame times and network latency in sync. Find the moment your game started to stutter.">把帧时间和网络延迟放在同一条时间线上，回看游戏卡住的那一秒。</p>
+<a class="ts-button download" href="./Flux-Setup.exe" download="Flux-Setup.exe"><svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span data-en="Download for Windows">下载 Windows 版</span></a>
+<small data-en="8.1.1  ·  Windows x64  ·  3.4 MB">8.1.1  ·  Windows x64  ·  3.4 MB</small>
+</div>
+<div class="previews"><div class="compare" style="--pos:44%">
+<img src="media/zh-night.jpg" data-shot="night.jpg" alt="Flux · Midnight" fetchpriority="high">
+<img class="light" src="media/zh-sun.jpg" data-shot="sun.jpg" alt="Flux · Orange" fetchpriority="high">
+<div class="splitter"><i>‹ ›</i></div>
+<input id="compare" type="range" min="0" max="100" value="44" aria-label="对比明暗外观 / Compare light and dark" />
+</div>
+<div class="legend"><button id="day" data-en="Light">浅色</button><span data-en="Drag to compare · sample data">左右拖动对比 · 示例数据</span><button id="night" data-en="Midnight">黑蓝</button></div>
+</div></div></section>
+
+<section id="inside"><div class="wrap pair"><div>
+<h2 data-en="One second, two signals">同一秒，两条线索</h2>
+<p data-en="Drag across a recorded minute. Each reading pairs CPU load with public network latency. A gap means no response.">拖动时间线，查看一分钟实测记录里每一秒的处理器负载和公网延迟。没有响应时，曲线留空。</p>
+<p class="muted" data-en="The public probe is separate from game server ping. Game FPS appears when a supported capture is active.">公网探测与游戏服务器延迟可能不同。开启支持的游戏采样后，应用可显示帧率。</p>
+</div><article class="graph"><div class="read"><div><span data-en="CPU load">处理器负载</span><b id="cpu"></b></div><div><span data-en="Latency">公网延迟</span><b id="net"></b></div><time id="second"></time></div>
+<div class="plot"><svg id="wave" viewBox="0 0 600 244" preserveAspectRatio="none" aria-hidden="true"></svg>
+<input id="scrub" type="range" min="0" max="59" value="38" aria-label="选择采样时刻 / Select sample"></div>
+<div class="axis"><span>−59 s</span><span>−30 s</span><span>0 s</span></div></article></div></section>
+<section id="wifi" class="wrap pair"><figure><img loading="lazy" src="media/zh-wifi.png" data-shot="wifi.png" alt="Wi-Fi"><figcaption data-en="Simulated outage · example addresses">断网模拟 · 示例地址</figcaption></figure>
+<div><h2 data-en="Connected, but offline?">Wi-Fi 连上了，却没网？</h2>
+<p data-en="Check the gateway, direct IP connectivity, DNS and web access. Flux rechecks before attempting a repair, then tests the connection again.">网关、公网 IP、DNS 和网页访问逐项检查。点「一键修复」，Flux 先复核原因，再按结果尝试修复并自动复测。</p>
+<p class="muted" data-en="A DHCP renewal can briefly interrupt your connection. Flux does not change DNS servers or repair your provider’s network.">续租动态地址可能短暂影响连接。Flux 保留原有 DNS 服务器设置。路由器或运营商故障仍需外部处理。</p></div></section>
+<section id="focus"><div class="wrap pair"><div><h2 data-en="Check before you play">开局前，先看专注状态</h2>
+<p data-en="Open the lightning control to see what is active. Choose automatic activation or start a session manually. Review temporary changes after the game.">点开闪电，确认极限模式是否生效。可以手动开启，也可以随游戏自动开启。退游后，检查临时调整的恢复状态。</p>
+<p class="muted" data-en="Game automation and capture currently target VALORANT. Some features require administrator privileges.">当前游戏识别和帧率采样面向《无畏契约》。部分调优项目需要管理员权限。</p></div>
+<figure><img loading="lazy" src="media/zh-focus.png" data-shot="focus.png" alt="Game Focus"></figure></div></section>
+<section id="install" class="wrap pair"><div><h2 data-en="Start with one file">只需一个安装文件</h2>
+<p data-en="For 64-bit Windows with WebView2 and .NET Framework 4.8. This preview is unsigned. Verify the file source and checksum before running it.">适用于 64 位 Windows，需 WebView2 和 .NET Framework 4.8。体验版尚未签名，请核对文件来源和校验值后再运行。</p>
+<a class="download ts-button" href="./Flux-Setup.exe" download="Flux-Setup.exe" data-en="Download Flux">下载 Flux</a>
+<a class="checksum" href="./SHA256SUMS.txt" download data-en="SHA-256 checksum">SHA-256 校验文件</a></div>
+<ol><li data-en="Download Flux-Setup.exe. No zip file to unpack.">下载 Flux-Setup.exe，无需解压。</li>
+<li data-en="Quit an older version from the tray. Run the installer and click Install now.">先从托盘退出旧版，双击安装包，点「一键安装」。</li>
+<li data-en="Open Flux from your desktop. Try Wi-Fi Check on the overview screen.">桌面打开 Flux，在概览页试试「无线检测」。</li></ol></section>
+<section id="release" class="wrap"><h2 data-en="What’s new">版本更新</h2>
+<article><strong>8.1.1</strong><p data-en="First public preview. Includes startup update checks, GitHub feedback and a direct Windows download.">首个公开体验版。启动时检查更新，设置中可反馈问题。新版由你确认后下载安装。</p></article>
+<article><strong>8.1.0</strong><p data-en="Smoother color selection, Wi-Fi repair with verification, a new launch animation and a bilingual installer.">优化选色动效，新增无线修复与复测、开场动画和双语安装器。</p></article>
+<article><strong>8.0.2</strong><p data-en="Faster Focus, Settings and More panels.">优化闪电、设置和更多菜单的展开与收起。</p></article>
+<a id="releasesLink" hidden data-en="All releases on GitHub">查看 GitHub 发布记录</a></section>
+<section id="help" class="wrap pair"><h2 data-en="Questions and feedback">常见问题与反馈</h2><div>
+<details><summary data-en="Why are there gaps in the charts?">图表为什么有空白？</summary><p data-en="Flux leaves missing readings blank. If the capture is off, hardware activity can still be monitored.">缺测数据保留空白。没有游戏采样时，仍可查看硬件负载和网络延迟。</p></details>
+<details><summary data-en="How do I uninstall Flux?">如何卸载？</summary><p data-en="Exit the game, then quit Flux from the tray. Find Flux in Windows Installed apps and choose Uninstall. Personal settings and reports are retained.">退游后从托盘退出 Flux。在 Windows 的「已安装的应用」中找到 Flux 并卸载。个人设置和记录予以保留。</p></details>
+<details open><summary data-en="How can I report a problem?">遇到问题，怎么反馈？</summary><p data-en="Open GitHub Issues or save feedback in Settings. Remove identifying details first.">在 GitHub 上反馈，或到设置中保存文本反馈。请先隐藏个人信息。</p>
+<a id="feedbackLink" hidden data-en="Open an issue">在 GitHub 反馈</a>
+<button id="template" data-en="Save a feedback template">保存反馈模板</button></details></div></section>
+</main>
+<footer class="wrap"><a href="https://github.com/jie781104-ai/Flux" data-en="Source on GitHub">GitHub 源码</a><span>Flux · Windows x64</span><a href="#start" data-en="Back to top">回到顶部</a></footer>
+</body>
+</html>

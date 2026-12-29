@@ -1,0 +1,201 @@
+using System;
+using System.IO;
+using System.IO.Compression;
+using System.Threading;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Reflection;
+using System.Diagnostics;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Security.Cryptography;
+using System.Globalization;
+using Microsoft.Win32;
+using Path=System.IO.Path;
+[assembly:AssemblyTitle("Flux Setup")]
+[assembly:AssemblyProduct("Flux")]
+[assembly:AssemblyFileVersion("8.1.1.0")]
+class Setup{
+ const string Version="8.1.1";
+ const string Reg=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\FluxDesktop";
+ static string Self=Assembly.GetExecutingAssembly().Location;
+ static string Base=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","FluxDesktop");
+ static string Desk=Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+ static string Menu=Environment.GetFolderPath(Environment.SpecialFolder.Programs);
+ static bool check;
+ static bool zh=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="zh";
+ static string L(string ch,string en){return zh?ch:en;}
+ static Stream Resource(string name){return Assembly.GetExecutingAssembly().GetManifestResourceStream(name);}
+ static string Hash(Stream s){using(s)using(var sha=SHA256.Create())return BitConverter.ToString(sha.ComputeHash(s)).Replace("-","");}
+ static string Identity(){return Hash(Resource("payload")).Substring(0,12);}
+ static string Folder{get{return Path.Combine(Base,"v"+Version+"-"+Identity());}}
+ static string AppExe{get{return Path.Combine(Folder,"Flux.exe");}}
+ static string Maintenance{get{return Path.Combine(Base,"Setup-"+Version+"-"+Identity()+".exe");}}
+ static string Quote(string s){return "\""+s+"\"";}
+ static void Running(){
+   if(check)return;
+   Mutex m;
+   if(Mutex.TryOpenExisting(@"Local\Flux.Performance.Desktop.v1",out m)){m.Close();throw new Exception(L("请先在系统托盘退出 Flux，再继续。","Exit Flux from the system tray, then try again."));}
+ }
+ static void VerifyPlain(string dir){
+   if((File.GetAttributes(dir)&FileAttributes.ReparsePoint)!=0)throw new IOException("Unexpected link in installation path.");
+ }
+ static void Extract(bool remove){
+   if(!remove)Directory.CreateDirectory(Folder);
+   VerifyPlain(Base);VerifyPlain(Folder);
+   using(var payload=new ZipArchive(Resource("payload"),ZipArchiveMode.Read)){
+    foreach(var entry in payload.Entries){
+     if(entry.Name==""||entry.Name!=Path.GetFileName(entry.Name)||entry.Name.Contains(":"))throw new IOException("Invalid package path");
+     string dest=Path.Combine(Folder,entry.Name);
+     if(!remove&&!File.Exists(dest)){
+       using(var output=new FileStream(dest,FileMode.CreateNew,FileAccess.Write))using(var input=entry.Open())input.CopyTo(output);
+     }
+     if(!File.Exists(dest))continue;
+     VerifyPlain(dest);
+     bool same=Hash(entry.Open())==Hash(File.OpenRead(dest));
+     if(!remove&&!same)throw new IOException(L("文件校验失败，已保留现有文件。","Verification failed. Existing files were preserved.")+" "+entry.Name);
+     if(remove&&same&&!check)Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(dest,Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+    }
+   }
+ }
+ [ComImport,Guid("000214F9-0000-0000-C000-000000000046"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+ interface ILink{
+  void GetPath([Out,MarshalAs(UnmanagedType.LPWStr)]StringBuilder path,int size,IntPtr data,uint flags);
+  void GetIDList(out IntPtr id);void SetIDList(IntPtr id);
+  void GetDescription(IntPtr p,int n);void SetDescription([MarshalAs(UnmanagedType.LPWStr)]string s);
+  void GetWorkingDirectory(IntPtr p,int n);void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)]string s);
+  void GetArguments(IntPtr p,int n);void SetArguments([MarshalAs(UnmanagedType.LPWStr)]string s);
+  void GetHotkey(out short k);void SetHotkey(short k);
+  void GetShowCmd(out int n);void SetShowCmd(int n);
+  void GetIconLocation(IntPtr p,int n,out int i);void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)]string path,int i);
+  void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)]string p,int r);
+  void Resolve(IntPtr h,int flags);
+  void SetPath([MarshalAs(UnmanagedType.LPWStr)]string s);
+ }
+ static ILink Shell(){return (ILink)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("00021401-0000-0000-C000-000000000046")));}
+ static string LinkTarget(string path){
+  var link=Shell();
+  ((System.Runtime.InteropServices.ComTypes.IPersistFile)link).Load(path,0);
+  var s=new StringBuilder(1024);link.GetPath(s,1024,IntPtr.Zero,4);
+  return s.ToString();
+ }
+ static void Shortcut(string root,bool remove){
+   Directory.CreateDirectory(root);
+   string path=Path.Combine(root,"Flux.lnk");
+   string old=File.Exists(path)?LinkTarget(path):"";
+   if(remove){
+     if(File.Exists(path)&&String.Equals(old,AppExe,StringComparison.OrdinalIgnoreCase)&&!check)
+       Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(path,Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+     return;
+   }
+   if(File.Exists(path)&&!String.Equals(old,AppExe,StringComparison.OrdinalIgnoreCase)){
+     if(!old.StartsWith(Base+@"\",StringComparison.OrdinalIgnoreCase))
+       throw new IOException(L("已找到其他应用的同名快捷方式，未覆盖。","Another application already uses the Flux shortcut."));
+     File.Copy(path,Path.Combine(Base,"Flux-backup-"+Guid.NewGuid().ToString("N")+".lnk"));
+   }
+   var item=Shell();
+   item.SetPath(AppExe);item.SetIconLocation(AppExe,0);item.SetWorkingDirectory(Folder);item.SetShowCmd(3);
+   item.SetDescription("Flux "+Version);
+   ((System.Runtime.InteropServices.ComTypes.IPersistFile)item).Save(path,true);
+   if(!String.Equals(LinkTarget(path),AppExe,StringComparison.OrdinalIgnoreCase))throw new IOException("Cannot verify shortcut");
+ }
+ static void Install(){
+   Running();Extract(false);
+   if(!File.Exists(AppExe)||FileVersionInfo.GetVersionInfo(AppExe).FileVersion!=Version+".0")throw new IOException("Invalid Flux version");
+   if(!File.Exists(Maintenance))File.Copy(Self,Maintenance);
+   if(Hash(File.OpenRead(Maintenance))!=Hash(File.OpenRead(Self)))throw new IOException("Invalid setup cache");
+   Shortcut(Desk,false);Shortcut(Menu,false);
+   if(check)return;
+   using(var k=Registry.CurrentUser.CreateSubKey(Reg)){
+    k.SetValue("DisplayName","Flux");k.SetValue("DisplayVersion",Version);k.SetValue("DisplayIcon",AppExe);
+    k.SetValue("InstallLocation",Folder);k.SetValue("UninstallString",Quote(Maintenance)+" --uninstall");
+    k.SetValue("NoModify",1);k.SetValue("NoRepair",1);
+   }
+ }
+ static void Uninstall(){
+   Running();
+   if(!check)using(var k=Registry.CurrentUser.OpenSubKey(Reg)){
+    if(k==null||!String.Equals((string)k.GetValue("InstallLocation"),Folder,StringComparison.OrdinalIgnoreCase))throw new IOException("Use the current Flux uninstaller.");
+   }
+   Shortcut(Menu,true);Shortcut(Desk,true);Extract(true);
+   if(!check)Registry.CurrentUser.DeleteSubKey(Reg,false);
+ }
+ static int Verify(){
+   check=true;
+   Base=Path.Combine(Environment.CurrentDirectory,"tools","SetupQA-"+Guid.NewGuid().ToString("N"));
+   Desk=Path.Combine(Base,"Desktop");Menu=Path.Combine(Base,"Programs");
+   Directory.CreateDirectory(Base);
+   try{
+     Install();Install();Uninstall();
+     File.WriteAllText(Path.Combine(Base,"verify.log"),"PASS: payload hashes, version, shortcuts, repeat install, uninstall dry run.");
+     return 0;
+   }catch(Exception e){File.WriteAllText(Path.Combine(Base,"verify.log"),e.ToString());return 2;}
+ }
+
+ static Brush Paint(string s){return (Brush)new BrushConverter().ConvertFromString(s);}
+ static TextBlock Text(string s,double size,string color){
+  return new TextBlock{Text=s,FontSize=size,Foreground=Paint(color),TextAlignment=TextAlignment.Center,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(4,6,4,6)};
+ }
+ static Window Screen(bool remove){
+  var win=new Window{Title="Flux · "+Version,Width=468,Height=460,WindowStartupLocation=WindowStartupLocation.CenterScreen,ResizeMode=ResizeMode.NoResize,FontFamily=new FontFamily("Segoe UI, Microsoft YaHei UI")};
+  win.Background=new LinearGradientBrush(Color.FromRgb(231,241,255),Color.FromRgb(251,252,255),78);
+  var stack=new StackPanel{Margin=new Thickness(30,18,30,12)};
+  var mark=new BitmapImage();
+  mark.BeginInit();mark.StreamSource=Resource("logo");mark.CacheOption=BitmapCacheOption.OnLoad;mark.EndInit();
+  stack.Children.Add(new Image{Source=mark,Width=74,Height=74,Margin=new Thickness(0,14,0,3)});
+  var title=Text("",32,"#0b1e38");title.FontWeight=FontWeights.SemiBold;stack.Children.Add(title);
+  var desc=Text("",15,"#425675");desc.Height=55;stack.Children.Add(desc);
+  var action=new Button{Height=49,Background=Paint("#116eea"),Foreground=Brushes.White,FontSize=17,FontWeight=FontWeights.SemiBold,BorderThickness=new Thickness(0),Margin=new Thickness(30,9,30,9),IsDefault=true,Cursor=System.Windows.Input.Cursors.Hand};
+  var pill=new FrameworkElementFactory(typeof(Border));pill.SetValue(Border.CornerRadiusProperty,new CornerRadius(24));pill.SetValue(Border.BackgroundProperty,action.Background);
+  var content=new FrameworkElementFactory(typeof(ContentPresenter));content.SetValue(FrameworkElement.HorizontalAlignmentProperty,HorizontalAlignment.Center);content.SetValue(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Center);pill.AppendChild(content);
+  action.Template=new ControlTemplate(typeof(Button)){VisualTree=pill};
+  action.MouseEnter+=(o,e)=>action.Opacity=.89;action.MouseLeave+=(o,e)=>action.Opacity=1;
+  stack.Children.Add(action);
+  var note=Text("",12,"#627494");note.Height=44;stack.Children.Add(note);
+  var language=new Button{Background=Brushes.Transparent,BorderThickness=new Thickness(0),Padding=new Thickness(10,6,10,6),Foreground=Paint("#1668d8"),HorizontalAlignment=HorizontalAlignment.Center};
+  stack.Children.Add(language);
+  bool done=false;
+  Action update=()=>{
+    language.Content=zh?"English":"简体中文";
+    title.Text=done?(remove?L("已卸载","Uninstalled"):L("准备就绪","Ready to go")):remove?L("卸载 Flux","Uninstall Flux"):L("安装 Flux","Install Flux");
+    desc.Text=remove?L("移除当前版本和快捷方式，保留个人设置和历史记录。","Remove this version and shortcuts. Keep your preferences and reports."):L("在同一条时间线上查看游戏帧率与网络延迟。","See frame rate and network latency on one timeline.");
+    action.Content=done?(remove?L("完成","Done"):L("打开 Flux","Open Flux")):remove?L("确认卸载","Confirm uninstall"):L("一键安装","Install now");
+    note.Text=remove?"Flux · "+Version:L("仅当前用户 · 自动添加桌面快捷方式\nWindows x64  /  WebView2  /  .NET Framework 4.8","Just for you · Includes a desktop shortcut\nWindows x64  /  WebView2  /  .NET Framework 4.8");
+  };
+  update();language.Click+=(o,e)=>{zh=!zh;update();};
+  action.Click+=async (o,e)=>{
+   if(done){if(!remove)Process.Start(AppExe);win.Close();return;}
+   action.IsEnabled=false;language.IsEnabled=false;action.Content=L("正在处理…","Working…");
+   try{
+    await win.Dispatcher.InvokeAsync(()=>{if(remove)Uninstall();else Install();},System.Windows.Threading.DispatcherPriority.Background);
+    done=true;
+   }catch(Exception x){MessageBox.Show(win,x.Message,"Flux");}
+   finally{action.IsEnabled=true;language.IsEnabled=true;update();}
+  };
+  win.Content=stack;
+  return win;
+ }
+ [STAThread]static int Main(string[] a){
+   if(a.Contains("--verify"))return Verify();
+   if(a.Contains("--install-current-user")){
+     try{Install();return 0;}catch(Exception ex){Console.Error.WriteLine(ex.Message);return 1;}
+   }
+   var app=new Application();
+   if(a.Contains("--screenshot"))zh=true;
+   var win=Screen(a.Contains("--uninstall"));
+   if(a.Contains("--screenshot")){
+    win.Left=-4000;win.Top=-4000;win.WindowStartupLocation=WindowStartupLocation.Manual;win.ShowActivated=false;win.ShowInTaskbar=false;
+    win.ContentRendered+=(s,e)=>{
+      var el=(FrameworkElement)win.Content;
+      var image=new RenderTargetBitmap(936,842,192,192,PixelFormats.Pbgra32);image.Render(win);
+      var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(image));
+      using(var output=File.Create("preview/setup-screen.png"))png.Save(output);
+      win.Close();
+    };
+   }
+   return app.Run(win);
+ }
+}

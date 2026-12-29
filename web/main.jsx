@@ -1,0 +1,489 @@
+import {useDeferredValue,useRef,useState,useEffect,useLayoutEffect,useMemo} from 'react'
+import {createRoot} from 'react-dom/client'
+import {useInsertionEffect,memo} from 'react'
+import {Glass,Button,SegmentedControl,ScrollArea,Switch,Select,Modal,Dialog,Checkbox,Spinner} from 'glisse'
+import {FastPanel,QuickMenu} from './quickSurfaces'
+import {Zap,ArrowUpRight,House,Activity,Radio,ScanLine,ChartNoAxesCombined,SlidersHorizontal,Settings2,Sun,Moon,Gamepad2,Square,Cpu,Gpu,MemoryStick,Monitor,Wifi,ChevronRight,ShieldCheck,Maximize2,CircleCheck,TriangleAlert,X,History,RefreshCw,AudioLines,Network,ChartSpline,FileText,Layers3,Power,Timer,ChevronLeft} from 'lucide-react'
+import {Graphs,Playback} from './scope'; import {Loss,fmt} from './charts'
+import {nextWindow} from './timeline.mjs'
+import {Dock} from './dock'
+import {AirCard,Diagnostics} from './wireless'
+import {Optics,Palette,palettes} from './optics'
+import {ColorWell} from './colorWell'
+import {getLang,localizeData} from './i18n.mjs'
+const bridge=window.chrome?.webview
+const send=value=>bridge?.postMessage(value)
+const reduce=()=>matchMedia('(prefers-reduced-motion: reduce)').matches
+const mode=matchMedia('(prefers-color-scheme: dark)')
+function getTheme(){return localStorage.getItem('flux.mode')||'system'}
+function toTheme(pref){return pref==='system'?(mode.matches?'dark':'light'):pref}
+const navIcons=[House,Radio,ScanLine,ChartNoAxesCombined]
+const navZh=['概览','网络','体检','回放']
+const navEn=['Overview','Network','Checkup','Replay']
+const nameMapZh={wireless:'无线检测',focus:'游戏专注',device:'本机状态',settings:'设置',probe:'网络工具',ranking:'应用流量',about:'关于 Flux',trial:'校准与对比',background:'后台应用',plan:'优化预览',system:'系统与显示',capture:'帧率采样'}
+const nameMapEn={wireless:'Wi-Fi Check',focus:'Game Focus',device:'Hardware Status',settings:'Settings',probe:'Network Tools',ranking:'App Traffic',about:'About Flux',trial:'Calibration & A/B',background:'Background Apps',plan:'Optimization Plan',system:'System & Display',capture:'FPS Capture'}
+const choiceItems=names=>names.map((label,i)=>({value:String(i),label}))
+function Segment({labels,index,onChange,name}){
+ return <SegmentedControl items={choiceItems(labels)} value={String(index)} onValueChange={s=>onChange(Number(s))} aria-label={name}/>
+}
+function Brand({preview,en}){
+ return <div className="brand">
+  <svg className="fluxF" viewBox="0 0 40 40" fill="currentColor"><path d="M3 31 15.5 9C17 6.3 19.6 5 23 5h15l-3.6 6.3c-1.1 1.9-3.2 3.1-5.7 3.1h-8.3l-9.2 16.1a7 7 0 0 1-6.1 3.6H1.3Z"/><path opacity=".72" d="M14.5 34.1 22 21c1.2-2 3.2-3.1 5.8-3.1h4L24.6 30a8.4 8.4 0 0 1-7.2 4.1Z"/></svg>
+  <span className="brandWord">Flux</span>
+  {preview&&<small>{en?'Preview':'只读预览'}</small>}
+ </div>
+}
+function LightSwitch({theme,change,en}){
+ const night=theme==='dark',start=useRef(null),knob=useRef(null)
+ const set=v=>change(v?'dark':'light')
+ function finish(e,cancel=false){
+  if(start.current===null)return
+  const delta=e.clientX-start.current
+  start.current=null
+  knob.current.style.removeProperty('transform')
+  knob.current.classList.remove('drag')
+  if(!cancel)set(Math.abs(delta)<7?!night:delta>0)
+ }
+ return <button className="theme" aria-label={en?'Dark mode':'深色模式'} role="switch" aria-checked={night}
+  title={night?(en?'Switch to Light':'切换至浅色'):(en?'Switch to Dark':'切换至深色')} onClick={e=>{if(!e.detail)set(!night)}}
+  onPointerDown={e=>{if(e.button!==0)return;start.current=e.clientX;e.currentTarget.setPointerCapture(e.pointerId)}}
+  onPointerMove={e=>{if(start.current==null)return;let dx=e.clientX-start.current
+    if(Math.abs(dx)>2){knob.current.classList.add('drag');knob.current.style.transform='translateX('+Math.max(-4,Math.min(62,(night?58:0)+dx))+'px) scale(1.2,1.07)'}}}
+  onPointerCancel={e=>finish(e,true)} onPointerUp={e=>finish(e)}>
+  <Glass className="rail" style={{borderRadius:99}}><span>Dark</span><span>Light</span></Glass>
+  <div className="lens" ref={knob}><Glass variant="clear" className="orb" style={{borderRadius:'50%'}}>
+    {night?<Moon fill="currentColor"/>:<Sun/>}
+  </Glass></div>
+ </button>
+}
+function Line({title,detail,children,icon:Icon}){
+ return <div className="line">{Icon&&<Icon/>}<div><b>{title}</b>{detail&&<p>{detail}</p>}</div>{children}</div>
+}
+function Toggle({d,id,title,detail}){
+ const item=d.options[id]
+ return <Line title={title} detail={detail}><Switch checked={item.value} aria-label={title} disabled={item.disabled} onCheckedChange={value=>send('option:'+item.index+':'+Number(value))}/></Line>
+}
+function Cmd({d,id,children,disabled=false,primary,loading,...props}){
+ return <Button disabled={disabled||d.finishing||d.disabled.includes(id)} variant={primary?'filled':'glass'} loading={loading} onClick={()=>send(id)} {...props}>{children??d.labels[id]}</Button>
+}
+function Period({d,en}){
+ return <div className="actions">{d.canReplay&&<Cmd d={d} id="replay" icon={<History/>}>{d.reviewing?(en?'Live':'返回实时'):(en?'Replay':'回看采样')}</Cmd>}
+ {!d.reviewing&&<Segment labels={en?['60s','5m']:['60 秒','5 分钟']} name={en?'Time Window':'监测时段'} index={d.period===60?0:1} onChange={i=>send('period:'+(i?300:60))}/>}</div>
+}
+function Record({d,primary=false,en}){
+ return <Cmd d={d} primary={primary} id="record" size="lg" icon={d.recording?<Square/>:<Activity/>}>{d.recording||d.recordPending||d.extreme?d.labels.record:(en?'FPS Sample':'帧率采样')}</Cmd>
+}
+function Device({d,open,en}){
+ const s=d.stats
+ const stats=[
+  [Cpu,en?'CPU':'处理器',fmt(s.Cpu),'%'],
+  [Gpu,en?'GPU':'显卡',fmt(s.Gpu),'%'],
+  [MemoryStick,en?'Free RAM':'可用内存',fmt(s.Free,1),'GB'],
+  [Timer,en?'Timer':'系统时钟',d.timer||'—','ms']
+ ]
+ return <div className="quickStats">{stats.map(([Icon,title,n,unit],i)=>
+ <button key={title} onClick={e=>open('device',e)}><Icon size={20}/><span>{title}</span><b>{n}<em>{unit}</em></b><ChevronRight size={13}/></button>)}</div>
+}
+function Gauge({d,en,open}){
+ const m=d.stats.Mem,ok=Number.isFinite(m)&&m>=0&&m<=100
+ return <button className="gauge" title={en?'Device details':'设备详情'} onClick={e=>open('device',e)}>
+  <svg viewBox="0 0 146 146" aria-hidden="true">
+   <circle cx="73" cy="73" r="68" pathLength="120" strokeDasharray="0.5 1.5" strokeWidth="4" opacity=".48"/>
+   <circle cx="73" cy="73" r="57" strokeWidth="9" opacity=".21"/>
+   <circle cx="73" cy="73" r="57" strokeWidth="9" strokeLinecap="round" pathLength="100" transform="rotate(-90 73 73)" style={{strokeDasharray:(ok?m:0)+' 100',opacity:ok?1:0}}/>
+  </svg><strong>{ok?Math.round(m)+'%':'—'}</strong><span>{en?'RAM used':'内存占用'}</span>
+ </button>
+}
+function Droplet({icon:Icon,label,act}){
+ return <button className="heroDrop" aria-label={label} title={label} onClick={act}><Icon/></button>
+}
+function rawSessionState(d){
+ if(d.finishing)return '正在恢复'
+ if(d.pending)return '待恢复设置'
+ if(d.extreme&&d.active){
+   if(d.guardFailed)return '基础模式运行中'
+   if(!d.guardGranted)return '等待授权'
+   if(d.incomplete)return '部分生效'
+   return '已开启'
+ }
+ return d.active?(d.netOnly?'仅网络优化':'轻量专注中'):'未开启'
+}
+const stateEnMap={
+ '正在恢复':'Restoring',
+ '待恢复设置':'Pending Restore',
+ '基础模式运行中':'Standard Mode',
+ '等待授权':'Awaiting UAC',
+ '部分生效':'Partial Active',
+ '已开启':'Active',
+ '仅网络优化':'Network Only',
+ '轻量专注中':'Light Focus',
+ '未开启':'Off'
+}
+function sessionState(d,en=false){
+ const raw=rawSessionState(d)
+ return en?(stateEnMap[raw]||raw):raw
+}
+// The two live pages share the same chart surfaces. Switching tabs should not
+// reallocate canvases, remount the time controls or restart the network graph.
+function Dashboard(props){
+ const {d,net,open,go,theme,lang}=props
+ const [details,setDetails]=useState(false)
+ useEffect(()=>{
+   if(!net){setDetails(false);return}
+   const timer=setTimeout(()=>setDetails(true),180)
+   return ()=>clearTimeout(timer)
+ },[net])
+ return <>
+   {net?<NetworkHead {...props}/>:<HomeHead {...props}/>}
+   <Graphs theme={theme} d={d} net={net} open={open} go={go} lang={lang}><Period d={d} en={lang==='en'}/></Graphs>
+   {net&&details&&<NetworkDetails {...props}/>}
+ </>
+}
+function HomeHead({d,open,ask,lang}){
+ const en=lang==='en'
+ const active=d.active&&!d.netOnly,raw=rawSessionState(d),st=sessionState(d,en)
+ return <>
+ <div className="dashboard"><section className="hero">
+   <div className="eyebrow"><Gamepad2 size={18}/>{en?'VALORANT':'无畏契约'}<span/> {d.game?(en?'Running':'游戏运行中'):(en?'Standby':'等待启动')}</div>
+   <h1>{d.finishing?(en?'Restoring…':'恢复设置中'):d.pending?(en?'Pending Restore':'待恢复设置'):d.extreme&&d.active?(raw==='已开启'?(en?'Extreme Active':'极限模式已开启'):st):active?(en?'Focus Active':'专注进行中'):(en?'Game Focus':'游戏专注')}</h1>
+   <Gauge d={d} en={en} open={open}/>
+   <div className="actions">
+    {active||d.pending?<Cmd d={d} id="restore" primary icon={<RefreshCw/>} size="lg">{d.pending?(en?'Restore Settings':'恢复设置'):(en?'End & Restore':'结束并恢复')}</Cmd>
+     :<Button className="launch" variant="filled" size="lg" disabled={d.testing||d.finishing} icon={<Zap fill="currentColor"/>} onClick={()=>ask('extreme')}>{en?'Start Extreme Mode':'开启极限模式'}</Button>}
+    <Record d={d} en={en}/>
+    <Button size="lg" icon={<SlidersHorizontal/>} aria-label={en?'Focus Settings':'专注设置'} title={en?'Focus Settings':'专注设置'} onClick={e=>open('focus',e)}/>
+   </div>
+ </section>
+ <AirCard d={d} en={en} open={open}/></div>
+ {active&&<div className="session"><b>{d.ready}</b><p>{d.activity} {d.load}</p></div>}
+ <Device d={d} open={open} en={en}/>
+ </>
+}
+function NetworkHead({d,open,ask,lang}){
+ const en=lang==='en'
+ return <>
+   <div className="dashboard"><section className="hero">
+     <div className="eyebrow"><Wifi size={17}/>{d.wifi?'Wi-Fi':d.adapter||(en?'Network':'网络连接')}<span/>{d.node===4?(en?'Probes Paused':'已暂停探测'):d.ping?d.link:(en?'Awaiting Samples':'等待网络样本')}</div>
+     <h1>{en?'Network Stability':'网络稳定性'}</h1>
+     <Droplet icon={Wifi} label={en?'Network Tools':'网络工具'} act={e=>open('probe',e)}/>
+     <div className="actions">
+       {d.netOnly?<Cmd d={d} id="restore" primary size="lg">{en?'End & Restore':'结束并恢复'}</Cmd>:<Button variant="filled" size="lg" icon={<Zap/>} onClick={()=>ask('network')} disabled={d.disabled.includes('network')}>{en?'Optimize Network':'优化网络'}</Button>}
+       <Button size="lg" icon={<SlidersHorizontal/>} onClick={e=>open('probe',e)}>{en?'Network Tools':'网络工具'}</Button>
+       <Cmd size="lg" d={d} id="dns" loading={d.disabled.includes('dns')}>{en?'DNS Test':'DNS 测速'}</Cmd>
+     </div>
+   </section><AirCard d={d} en={en} open={open}/></div>
+ </>
+}
+function NetworkDetails({d,open,lang}){
+ const en=lang==='en'
+ return <>
+   <div className="panel"><Line title={en?'Public Probe Target':'公网探测节点'} detail={en?'ICMP RTT reflects round-trip latency to the selected probe target; check in-game stats for actual game server ping.':'ICMP 延迟仅反映到探测节点的往返时间，游戏内 Ping 请以游戏统计为准。'}>
+   <Select aria-label={en?'Public Node':'公网节点'} items={choiceItems(d.targets)} value={String(d.node)} disabled={d.nodeLocked} onValueChange={v=>send('node:'+v)}/></Line>
+   {d.ping&&<Line title={d.link} detail={d.metrics+'\n'+d.advice}/>}
+   {(d.network||d.netOnly)&&<Line title={en?'Session Optimization':'本次优化'} detail={d.network}/>}
+   <Line title={en?'App Traffic Ranking':'应用流量排行'} detail={d.guard}><Button onClick={e=>open('ranking',e)}>{en?'View':'查看'}</Button></Line></div>
+   <Loss d={d} lang={lang}/>
+   <div className="panel"><h3>{en?'Network Tools':'网络工具'}</h3><Probe d={d} en={en}/></div>
+ </>
+}
+function Probe({d,en}){
+ return <>
+ <Line title={en?'30s Baseline A/B':'30 秒基线对比'} detail={d.baseline}><div className="actions"><Cmd d={d} id="compare"/><Cmd d={d} id="reset">{en?'Reset':'清空对比'}</Cmd></div></Line>
+ <Line title={en?'DNS Latency Benchmark':'DNS 解析测速'} detail={d.dns}><Cmd d={d} id="dns" loading={d.disabled.includes('dns')}>{en?'Test':'测速'}</Cmd></Line>
+ <Toggle d={d} id="both" title={en?'Throttle Upload on Optimize':'优化时同时限制上传'} detail={en?'Applies only to the background application selected below.':'仅对下方选中的后台应用生效。'}/>
+ <Line title={en?'Temporary Upload Cap':'临时限制上传'} detail={d.limit}/>
+ <div className="actions"><Select aria-label={en?'Target App':'限速应用'} items={choiceItems(d.appsList)} value={String(d.app)} disabled={d.appLocked} onValueChange={v=>send('app:'+v)}/><Cmd d={d} id="limit"/></div>
+ <Line title={en?'Windows Network Settings':'Windows 网络设置'}><Cmd d={d} id="internet" icon={<ArrowUpRight/>}>{en?'Open':'打开'}</Cmd></Line></>
+}
+function Scan({d,open,go,lang}){
+ const en=lang==='en'
+ const [tab,setTab]=useState(0),busy=d.disabled.includes('scan')
+ const alerted=d.findings.filter(x=>x.Check)
+ const scopeItems=en
+  ?[[Cpu,'Hardware & Kernel','Power policy, kernel timer precision, RAM, GPU driver & display'],[Network,'Network Link','Gateway, dual WAN probes, upload congestion & packet loss'],[Gamepad2,'VALORANT','Render settings, frame-time consistency, overlays & Game DVR'],[Layers3,'Background Apps','CPU, 3D GPU & RAM footprint across foreground & hidden groups']]
+  :[[Cpu,'硬件与系统','供电策略、时钟精度、内存、显卡驱动与显示输出'],[Network,'网络链路','网关、公网探测、上传占用与拥塞'],[Gamepad2,'无畏契约','游戏配置、帧时间稳定性、叠加层与录制偏好'],[Layers3,'后台应用','按进程组查看 CPU、GPU与内存占用']]
+ return <>
+ <section className="hero">
+ <div className="eyebrow"><ShieldCheck size={18}/>{d.scanned?d.audit:(en?'System, Network & Game Config':'系统、网络与游戏配置')}</div>
+ <h1>{busy?(en?'Scanning…':'正在体检'):d.scanned?(en?alerted.length+' Attention Needed':alerted.length+' 项需关注'):(en?'Smart Checkup':'智能体检')}</h1>
+ <Droplet icon={ScanLine} label={en?'Scan System':'扫描本机'} act={()=>{if(!busy)send('scan')}}/>
+ <div className="actions">
+ <Cmd d={d} primary icon={<ScanLine/>} id="scan" size="lg" loading={busy}>{d.scanned?(en?'Rescan':'重新体检'):(en?'Run Checkup':'开始体检')}</Cmd>
+ <Button size="lg" icon={<Layers3/>} onClick={e=>open('background',e)}>{en?'Background Apps':'后台应用'}</Button>
+ {d.scanned&&<Button size="lg" onClick={e=>open('plan',e)}>{en?'Optimization Plan':'优化预览'}</Button>}</div>
+ </section>
+ <div className="sectionHead"><h2>{d.scanned?(en?'Diagnostic Results':'体检结果'):(en?'Inspection Scope':'检查范围')}</h2>
+ {d.scanned&&<Segment name={en?'Filter':'检查过滤'} labels={en?['All','Alerts']:['全部','需关注']} index={tab} onChange={setTab}/>}</div>
+ <div className="panel">
+ {busy?<div className="scanning"><Spinner/>{en?'Inspecting kernel parameters & background load…':'正在读取系统状态与后台负载…'}</div>:!d.scanned?
+ scopeItems.map(([ico,label,desc])=><Line key={label} icon={ico} title={label} detail={desc}/>)
+ :<>
+ {tab===1&&!alerted.length&&<Line title={en?'No items require attention':'未发现需要关注的项目'}/>}
+ {d.findings.map((f,i)=>tab&&!f.Check?null:<Line key={i} icon={f.Check?TriangleAlert:CircleCheck} title={f.Title} detail={f.Detail}>
+ {f.Link&&(f.Link==='tune'?<Button onClick={()=>go(1)}>{en?'Network':'查看网络'}</Button>:<Cmd d={d} id={'finding:'+i}>{f.Link==='capture'?(en?'Sample':'采样'):(en?'Settings':'系统设置')}</Cmd>)}</Line>)}
+ </>}</div>
+ <div className="panel"><Line title={d.estimate||(en?'FPS Assessment':'帧率评估')} detail={d.hint}><Cmd d={d} id="explain">{en?'Guide':'采样说明'}</Cmd><Record d={d} en={en}/></Line></div>
+ </>
+}
+function Background({d,en}){
+ const [filter,setFilter]=useState(0)
+ return <><p>{d.background}</p>
+ <div className="actions"><Cmd d={d} id="inspect" loading={d.disabled.includes('inspect')}>{en?'Scan Background':'扫描后台'}</Cmd><Cmd d={d} id="smart"/><Cmd d={d} id="hidden"/></div>
+ {d.pauses&&<Line title={en?'Pause Status':'暂停状态'} detail={d.pauses}><Cmd d={d} id="resume">{en?'Cancel / Resume':'取消或恢复'}</Cmd></Line>}
+ {!!d.tasks?.length&&<>
+ <div className="between"><Segment name={en?'Filter':'后台筛选'} labels={en?['All','Hidden','Selected']:['全部','隐藏','已选']} index={filter} onChange={setFilter}/><small>{d.tasks.filter(t=>t.pick).length+(en?' selected':' 组已选')}</small></div>
+ {d.tasks.map((t,i)=>filter===1&&!t.Hidden||filter===2&&!t.pick?null:<Line key={i} title={t.Display+' · '+t.ProcessCount+(en?' proc':' 个进程')} detail={t.Category+' · '+fmt(t.mb)+' MB · CPU '+fmt(t.Cpu,1)+'% · GPU '+fmt(t.Gpu,1)+'%\n'+t.ActionText}>
+ <Checkbox aria-label={t.Display} checked={t.pick} disabled={t.disabled} onCheckedChange={v=>send('pick:'+i+':'+Number(v))}/></Line>)}</>}
+ </>
+}
+function Review({d,open,theme,lang}){
+ const en=lang==='en'
+ const a=d.analysis,any=!!a.series?.length
+ const scoreLabels=en?['Avg FPS','1% Low','Best 5s','Slowest · ms']:['平均 FPS','1% Low','最佳 5 秒','最慢帧 · ms']
+ return <>
+ <section className="hero">
+ <div className="eyebrow"><Activity size={18}/>{en?'VALORANT':'无畏契约'}<span/>{en?'Foreground Frame Capture':'前台帧采样'}</div>
+ <h1>{en?'Frame Replay':'帧率回放'}</h1>
+ <Droplet icon={AudioLines} label={en?'Calibration & A/B':'查看校准与对比'} act={e=>open('trial',e)}/>
+ <div className="actions"><Record d={d} primary en={en}/><Button size="lg" icon={<ChartSpline/>} onClick={e=>open('trial',e)}>{en?'Calibration & A/B':'校准与对比'}</Button><Cmd id="report" d={d} size="lg">{en?'Match Report':'对局报告'}</Cmd></div>
+ </section>
+ <div className="sectionHead"><h2>{en?'Timeline':'时间线'}</h2><div className="actions"><Cmd d={d} id="recent:0">{en?'Last Match':'最近一局'}</Cmd><Cmd d={d} id="recent:1">{en?'Last Trial':'最近校准'}</Cmd></div></div>
+ <div className="panel">
+ {!any?<div className="void"><AudioLines/><h3>{en?'Awaiting Foreground Frames':'等待前台帧数据'}</h3><p>{en?'Run a 60-second capture in the Practice Range, or enable Extreme Mode to record a match automatically.':'在训练场开始 60 秒采样，或开启极限模式记录一局游戏。'}</p><Cmd d={d} id="explain">{en?'How to Sample':'如何采样'}</Cmd></div>:<>
+ <p>{a.title}</p>
+ <div className="stats">{scoreLabels.map((n,i)=><div key={n}><small>{n}</small><strong>{a.score[i]}</strong></div>)}</div>
+ <div className="between"><div className="actions"><Cmd d={d} id="low">{en?'Lowest FPS':'最低帧率'}</Cmd><Cmd d={d} id="slow">{en?'Slowest Frame':'最慢帧'}</Cmd><Cmd d={d} id="drop">{en?'Dropped':'未显示帧'}</Cmd></div>
+ <div className="actions"><Cmd d={d} id="prev" icon={<ChevronLeft/>} aria-label={en?'Previous':'上一段'} disabled={a.left===0}/><Cmd d={d} id="range"/><Cmd d={d} id="next" icon={<ChevronRight/>} aria-label={en?'Next':'下一段'} disabled={a.left+a.count>a.end}/></div></div>
+ <p>{a.cursor}</p>
+ </>}
+ </div>
+ {any&&<Playback d={d} theme={theme} send={send} lang={lang}/>}<div className="panel"><Line title={en?'Same-Device Multi-Run A/B':'同机多轮对比'} detail={a.compare}><Button onClick={e=>open('trial',e)}>{en?'Calibrate':'校准'}</Button></Line></div>
+ </>
+}
+function FocusAction({d,commit,en}){
+ const raw=rawSessionState(d),state=sessionState(d,en), running=d.extreme&&d.active, ending=d.finishing||d.pending||running
+ const elapsed=Math.max(0,d.elapsed||0)
+ const duration=[Math.floor(elapsed/3600),Math.floor(elapsed/60)%60,elapsed%60].map(n=>String(n).padStart(2,'0')).join(':')
+ const reason=en
+  ?(d.pending?'Please restore previous temporary settings first.':d.finishing?'Status updates automatically once settings are restored.':running?
+    (d.guardFailed?'Admin telemetry helper unavailable; core settings remain active.':!d.guardGranted?'Core settings applied; approve Windows UAC prompt for kernel boost.':d.incomplete?'Some settings could not be applied; check details below.':'Auto-restores after exiting the game, or stop manually anytime.'):
+    d.testing?'Finish calibration first.':d.recording?'Stop manual capture first.':'Locks 0.50ms timer, optimizes power & Game DVR, and tracks foreground FPS. Full boost requires UAC.')
+  :(d.pending?'请先恢复上次的临时设置。':d.finishing?'还原系统设置后会自动更新状态。':running?
+    (d.guardFailed?'增强监测不可用，基础设置仍在生效。':!d.guardGranted?'基础设置已应用，请在 Windows 中完成授权。':d.incomplete?'部分设置未应用，请查看专注详情。':'退游后自动恢复，也可以随时手动结束。'):
+    d.testing?'请先结束校准。':d.recording?'请先结束手动采样。':'临时调整供电和后台录像，启动帧率监测。增强功能需要 Windows 授权。')
+ return <section className="focusAction" data-state={raw}>
+  <div className="between"><h3><Zap fill="currentColor"/>{en?'Extreme Mode':'极限模式'}</h3><span role="status" className="modeState">{state}</span></div>
+  <p>{reason}</p>
+  {running&&<b className="timerValue">{(en?'Active　':'已运行　')+duration}</b>}
+  <Button size="lg" variant="filled" icon={ending?<RefreshCw/>:<Zap fill="currentColor"/>}
+     loading={d.finishing} disabled={d.finishing||!ending&&(d.testing||d.recording||d.disabled.includes('extreme'))}
+     onClick={()=>commit(ending?'restore':'extreme')}>
+    {d.finishing?(en?'Restoring…':'正在恢复'):d.pending?(en?'Restore Now':'立即恢复设置'):running?(en?'End & Restore':'结束并恢复'):(en?'Start Extreme Mode':'一键开启极限模式')}
+  </Button>
+  {d.readOnly&&<small>{en?'Read-only preview: clicking will not alter system settings.':'只读预览中，点击不会更改系统设置。'}</small>}
+ </section>
+}
+function FeedbackBox({d,en}){
+ const [text,set]=useState('')
+ return <details className="feedbackBox"><summary>{en?'Report a problem':'问题反馈'}</summary>
+ <p>{en?'Only your message and the Flux version are saved. Remove any personal details.':'只保存你填写的文字和 Flux 版本号。请勿填写密码或个人信息。'}</p>
+ <textarea value={text} maxLength={2800} onChange={e=>set(e.target.value)} aria-label={en?'Feedback':'反馈内容'} placeholder={en?'What were you doing? What happened?':'操作了什么？实际发生了什么？'}/>
+ <div className="actions"><Button disabled={!text.trim()||d.readOnly} onClick={()=>send('feedbackSave:'+text)}>{en?'Save feedback file':'保存反馈文件'}</Button>
+ {d.repo&&<Button disabled={d.readOnly} onClick={()=>send('feedback')}>{en?'Open GitHub Issues':'前往 GitHub 反馈'}</Button>}</div>
+ </details>
+}
+function Panel({id,d,ask,pref,change,lang,changeLang,commit,tone,selectTone,lines,toggleLines}){
+ const en=lang==='en'
+ const o=(id,title,detail)=><Toggle {...{id,d,title,detail}}/>
+ if(id==='focus')return <>
+  <FocusAction d={d} commit={commit} en={en}/>
+  {o('auto',en?'Auto-Start on Game Launch':'游戏启动时自动开启',en?'Activates while Flux is running; auto-restores after game exit.':'Flux 运行时生效，退出游戏后自动恢复。')}
+  {o('yield',en?'Background CPU Yield':'后台让出处理器',en?'Lowers CPU priority of busy launcher helper processes during gameplay.':'降低高占用启动器辅助进程的优先级。')}
+  {o('limit',en?'Smart Upload Guard':'智能上传保护',en?'Requires UAC; dynamically caps known downloaders hogging outbound bandwidth.':'需要管理员授权，仅限制持续抢占上传的已知下载器。')}
+  {o('sync',en?'Pause Sync Clients in Match':'对局中暂停同步',en?'Suspends windowless OneDrive & Phone Link during match; resumes on exit.':'仅暂停无窗口的 OneDrive 与手机连接，退游恢复。')}
+  <h4>{en?'Light Focus':'轻量专注'}</h4>
+  {o('fast',en?'AC Best Performance Power':'插电时优先性能')}{o('wifi',en?'Minimize Wi-Fi Power Saving':'降低 Wi-Fi 省电干预')}{o('game',en?'Enable Windows Game Mode':'启用 Windows 游戏模式')}{o('dvr',en?'Disable Background Game DVR':'临时关闭游戏录制')}
+  {d.active&&<p>{d.sessionInfo}</p>}</>
+ if(id==='device')return <>
+  <Line title={d.model} detail={d.display} icon={Monitor}/>
+  <Line title={d.cpu} detail={d.coreStatus} icon={Cpu}/>
+  <div className="cores">{d.core.map((v,i)=><span key={i} title={'CPU '+i+' · '+fmt(v)+'%'}><i style={{height:Math.max(0,v)+'%'}}/></span>)}</div>
+  <Line title={d.gpu} detail={d.heat+(en?'\nPower ':'\n功耗 ')+fmt(d.gpuPower,1)+(en?' W　·　Clock ':' W　·　频率 ')+fmt(d.gpuClock)+(en?' MHz　·　VRAM ':' MHz　·　显存 ')+fmt(d.vram/1024,1)+(en?' GB\nPower Limit ':' GB\n功率上限 ')+fmt(d.cap)+(en?' W　·　Max ':' W　·　最高 ')+fmt(d.maxW)+' W'} icon={Gpu}/>
+  <Line title={(en?'Physical RAM · ':'物理内存 · ')+d.ram} detail={(en?'Available ':'可用 ')+fmt(d.stats.Free,1)+(en?' GB　·　Used ':' GB　·　占用 ')+fmt(d.stats.Mem)+'%'} icon={MemoryStick}><Button onClick={()=>ask('memory')}>{en?'Purge RAM':'整理内存'}</Button></Line>
+  <Line title={en?'System Timer':'系统时钟'} detail={d.timer+' ms'} icon={Timer}/>
+  <div className="actions"><Cmd d={d} id="gpu">{en?'Graphics Settings':'图形设置'}</Cmd><Cmd d={d} id="display">{en?'Advanced Display':'高级显示'}</Cmd></div></>
+ if(id==='wireless')return <Diagnostics d={d} en={en}/>
+ if(id==='settings')return <>
+  <Palette tone={tone} select={selectTone} en={en}/>
+  <Line title={en?'Glass contours':'背景流线'}><Switch aria-label={en?'Glass contours':'背景流线'} checked={lines} onCheckedChange={toggleLines}/></Line>
+  <Line title={en?'Language':'语言'} detail={en?'Switch interface language between Chinese and English':'即时切换中文与英文界面'}><Segment labels={['中文','English']} index={en?1:0} onChange={i=>changeLang(i?'en':'zh')} name={en?'Language':'语言'}/></Line>
+  <Line title={en?'Appearance':'外观'}><Segment labels={en?['System','Light','Dark']:['跟随系统','浅色','深色']} index={['system','light','dark'].indexOf(pref)} onChange={i=>change(['system','light','dark'][i])} name={en?'Appearance':'外观'}/></Line>
+  <Line title={en?'Full Screen':'全屏显示'} detail={en?'Press F11 to toggle, Esc to exit':'F11 切换，Esc 退出'}><Switch aria-label={en?'Full Screen':'全屏显示'} checked={d.fullscreen} onCheckedChange={()=>send('full')}/></Line>
+  <Line title={en?'Privileges':'权限'} detail={d.admin?(en?'Running as Administrator':'以管理员身份运行'):(en?'Running as standard user.':'当前以普通用户身份运行。')}>{!d.admin&&<Cmd d={d} id="admin">{en?'Relaunch as Admin':'管理员重启'}</Cmd>}</Line>
+  <Line title={en?'Software Update':'检查更新'} detail={d.repo?d.update:(en?'Local preview · public releases pending':'本地体验版 · 暂未连接公开发布渠道')}><Cmd d={d} id="update"/></Line>
+  <FeedbackBox d={d} en={en}/>
+  <Line title={en?'Restore Snapshot':'恢复快照'} detail={d.pending?(en?'Pending temporary settings detected.':'检测到待恢复的设置。'):d.active?(en?'End active session and revert temporary tweaks.':'结束当前会话并还原临时设置。'):(en?'No pending temporary changes.':'当前没有待恢复的更改。')}><Cmd d={d} id="restore" disabled={!d.active&&!d.pending}>{en?'Restore Now':'立即恢复'}</Cmd></Line>
+  <p>Flux Liquid {d.version||'8.1.1'}　·　Windows x64　·　Glisse</p></>
+ if(id==='ranking')return <><Line title={en?'Live Upload':'实时上传'} detail={d.topUp||(en?'Start Extreme Mode to inspect app flows.':'等待极限模式开始采样。')}/><Line title={en?'Live Download':'实时下载'} detail={d.topDown||(en?'Start Extreme Mode to inspect app flows.':'等待极限模式开始采样。')}/><p>{d.guard} {d.policy}</p><Line title={en?'NIC Download':'网卡下载'} detail={d.down}/><Line title={en?'NIC Upload':'网卡上传'} detail={d.up}/></>
+ if(id==='probe')return <Probe d={d} en={en}/>
+ if(id==='trial')return <>
+  <Line title={en?'Device Calibration':'本机校准'} detail={d.analysis.guide}><Cmd id="help" d={d}>{en?'Steps':'步骤'}</Cmd></Line>
+  {o('extra',en?'Tag as Extreme + Custom Tweak':'标记为极限＋自选设置',en?'Available while Extreme Mode is active. Keep settings identical across 3 runs.':'开启极限模式后可选。三轮保持相同设置。')}
+  <Line title={en?'Median of Last 3 Runs':'最近三轮的中位数'} detail={d.analysis.compare}/>
+  <p>{en?'Compares records matching identical hardware, driver, display mode, and AC power state.':'仅比较同一硬件、驱动、显示模式和供电条件下的记录。'}</p></>
+ if(id==='plan')return <><p>{d.plan}</p>
+ {d.checks.map(c=><Line key={c.name} title={c.name} detail={c.now+(c.enabled&&!c.met?' → '+c.target:'')}><small>{c.met?(en?'Optimal':'已满足'):c.enabled?(en?'Will Apply':'待调整'):(en?'Unchanged':'保持原值')}</small></Line>)}</>
+ if(id==='background')return <Background d={d} en={en}/>
+}
+const promptsZh={
+ extreme:['开启极限模式？','将临时调整供电与游戏录制，启动前台测帧和后台保护。增强功能需要 Windows 授权，退游后恢复。'],
+ network:['应用网络优化？','按当前设置调整插电无线策略，并在样本充足时比较前后 30 秒表现。'],
+ memory:['整理内存？','将压缩后台进程工作集，重新使用应用时可能需要重新载入数据。']
+}
+const promptsEn={
+ extreme:['Start Extreme Mode?','Temporarily optimizes power, timer & Game DVR, starts foreground FPS tracking and background protection. Full boost requires UAC; auto-restores after game exit.'],
+ network:['Optimize Network?','Applies maximum AC Wi-Fi performance policy and compares 30-second latency before and after when sufficient samples exist.'],
+ memory:['Purge Physical RAM?','Trims background process working sets to reclaim free memory immediately.']
+}
+// Keep sampling in the host. While a large overlay covers the plots, leave
+// their last frame in place and catch up with the current data on dismissal.
+const Content=memo(function Content({Page,view,net}){
+ return <Page {...view} net={net}/>
+},(a,b)=>a.Page===b.Page&&a.net===b.net&&a.view.theme===b.view.theme&&a.view.lang===b.view.lang&&
+  (b.covered||a.view.d===b.view.d))
+function App(){
+ const [rawD,setData]=useState(null),[pref,setPref]=useState(getTheme),[theme,setTheme]=useState(()=>toTheme(getTheme()))
+ const [lines,setLines]=useState(()=>localStorage.getItem('flux.lines')!=='0')
+ function toggleLines(v){setLines(v);localStorage.setItem('flux.lines',v?'1':'0')}
+ const [tone,setTone]=useState(()=>palettes.find(p=>p[0]===localStorage.getItem('flux.color'))?.[0]||'orange')
+ const swatch=palettes.find(p=>p[0]===tone)
+ function selectTone(value){localStorage.setItem('flux.color',value);setTone(value)}
+ const [lang,setLang]=useState(getLang)
+ const en=lang==='en'
+ const d=useMemo(()=>localizeData(rawD,lang),[rawD,lang])
+ const [page,setPage]=useState(0),[dialog,setDialog]=useState(''),[panel,setPanel]=useState(''),[toast,setToast]=useState(''),[compact,setCompact]=useState(false)
+ const displayed=useDeferredValue(page),requestedPage=useRef(null),requestAt=useRef(0)
+ const scroller=useRef(),direction=useRef(1),origin=useRef(),modal=useRef(),previous=useRef(0),first=useRef(true),lastNote=useRef(''),closeTimer=useRef()
+ // Publish before the chart layout effects read theme-dependent CSS colors.
+ useInsertionEffect(()=>{document.documentElement.dataset.theme=theme},[theme])
+ useLayoutEffect(()=>{
+   if(rawD)send('theme:'+(theme==='dark'?1:0))
+ },[theme,!!rawD])
+ useLayoutEffect(()=>{
+   document.documentElement.lang=en?'en':'zh-CN'
+   document.title=en?'Flux · Game Performance Center':'Flux · 游戏性能中心'
+   if(rawD)send('lang:'+(en?1:0))
+ },[en,!!rawD])
+ function change(value){localStorage.setItem('flux.mode',value);setPref(value);setTheme(toTheme(value))}
+ function changeLang(value){localStorage.setItem('flux.lang',value);setLang(value)}
+ function go(i){if(i===page){scroller.current?.scrollTo({top:0,behavior:reduce()?'instant':'smooth'});return}
+  direction.current=i>page?1:-1;requestedPage.current=i;requestAt.current=performance.now();setPage(i);send('page:'+i)}
+ function open(id,event){
+  origin.current=event?.currentTarget?.getBoundingClientRect()
+  setPanel(id)
+ }
+ useEffect(()=>{
+   const sync=()=>{if(getTheme()==='system')setTheme(toTheme('system'))}
+   let timeline=null
+   const handle=({data})=>{
+     timeline=nextWindow(timeline,data.clockMs,performance.now())
+     data.timeline=timeline
+     if(requestedPage.current!==null&&data.page!==requestedPage.current&&performance.now()-requestAt.current<850)return
+     requestedPage.current=null
+     if(data.page!==previous.current){previous.current=data.page;setPage(data.page)}
+     if(lastNote.current!==data.status){lastNote.current=data.status
+       if(!data.banner&&data.status){setToast(data.status);clearTimeout(closeTimer.current);closeTimer.current=setTimeout(()=>setToast(''),4100)}
+     }
+     setData(last=>last&&last.clockMs===data.clockMs&&last.period===data.period&&last.node===data.node&&last.reviewing===data.reviewing&&last.ping===data.ping?{...data,rows:last.rows}:data)
+   }
+   mode.addEventListener('change',sync)
+   bridge?.addEventListener('message',handle);send('ready');if(localStorage.getItem('flux.wifiAuto')==='1')send('wifiAuto:1')
+   return ()=>{bridge?.removeEventListener('message',handle);mode.removeEventListener('change',sync)}
+ },[])
+ useEffect(()=>{
+   const key=e=>{
+    if(e.key==='F11'){e.preventDefault();send('full')}
+    if(dialog||panel)return
+    if(e.key==='Escape')send('escape')
+    if(e.ctrlKey&&/^[1-4]$/.test(e.key)){e.preventDefault();go(+e.key-1)}
+   }
+   addEventListener('keydown',key);return ()=>removeEventListener('keydown',key)
+ })
+ useLayoutEffect(()=>{
+   if(!d)return
+   scroller.current.scrollTop=0;setCompact(false)
+   if(!reduce()){
+    const view=document.querySelector('main'),sign=direction.current
+    const entry=first.current?'translate3d(0,14px,0)':'translate3d('+sign*23+'px,0,0)'
+    view.animate([{opacity:first.current?.1:.68,transform:entry},{opacity:1,transform:'translate3d(0,0,0)'}],{duration:first.current?370:265,easing:'cubic-bezier(.19,.85,.24,1)'})
+   }
+   first.current=false
+ },[displayed,!!d])
+ useLayoutEffect(()=>{
+   if(!panel||panel==='focus'||panel==='settings'||reduce()||!origin.current)return
+   const r=origin.current,el=modal.current
+   const frame=requestAnimationFrame(()=>{
+    if(!el?.open)return
+    const surface=el.querySelector('.lg-modal-card')||el
+    const t=surface.getBoundingClientRect(),x=r.x+r.width/2-t.x-t.width/2,y=r.y+r.height/2-t.y-t.height/2
+    surface.animate([{translate:x+'px '+y+'px',scale:Math.max(.1,r.width/t.width)+' '+Math.max(.08,r.height/t.height),opacity:.2},
+    {translate:'0px -3px',scale:'1.012 1.017',opacity:1,offset:.79},{translate:'0px 0px',scale:'1',opacity:1}],{duration:490,easing:'cubic-bezier(.21,.81,.23,1)'})
+   });return ()=>cancelAnimationFrame(frame)
+ },[panel])
+ useLayoutEffect(()=>{
+  if(!rawD)return
+  const launch=document.getElementById('opening')
+  if(!launch||launch.classList.contains('ready'))return
+  const delay=reduce()?0:Math.max(0,570-performance.now())
+  const handle=setTimeout(()=>{launch.classList.add('ready');setTimeout(()=>launch.remove(),360)},delay)
+  return ()=>clearTimeout(handle)
+ },[!!rawD])
+ if(!d)return <div className="loading"><Brand en={en}/><Spinner/></div>
+ const tabs=(en?navEn:navZh).map((label,i)=>{const Icon=navIcons[i];return {value:String(i),label,icon:<Icon/>}})
+ const nameMap=en?nameMapEn:nameMapZh
+ const prompts=en?promptsEn:promptsZh
+ const props={d,open,go,theme:theme+'-'+tone,lang,tone,ask:setDialog},Page=[Dashboard,Dashboard,Scan,Review][displayed]
+ function commit(id){setPanel('');send(id)}
+ const footer={
+ focus:<>{d.active&&!d.extreme&&d.netOnly&&<Button onClick={()=>commit('restore')}>{en?'Restore Network':'恢复网络设置'}</Button>}<Button variant="filled" onClick={()=>commit('focus')} disabled={d.extreme||d.testing||d.finishing||d.pending}>{d.active&&!d.netOnly?(en?'End Light Focus':'结束轻量专注'):(en?'Start Light Focus':'开启轻量专注')}</Button></>,
+ background:<><Cmd d={d} id="pause">{en?'Pause in Game':'仅对局暂停'}</Cmd><Cmd d={d} id="closeApps" disabled={!d.tasks?.length} destructive>{en?'Close Selected':'关闭所选'}</Cmd></>,
+ plan:<Button variant="filled" disabled={d.disabled.includes('optimize')} onClick={()=>commit('optimize')}>{en?'Apply Optimizations':'应用本次优化'}</Button>,
+ trial:<><Button disabled={d.testing} onClick={()=>d.extreme?commit('restore'):setDialog('extreme')}>{d.extreme?(en?'End & Restore':'结束并恢复'):(en?'Start Extreme Mode':'开启极限模式')}</Button><Button variant="filled" onClick={()=>commit('trial')}>{d.testing?(en?'Cancel Trial':'取消校准'):(en?'Start Trial':'校准一轮')}</Button></>
+ }
+ const rawState=rawSessionState(d),dispState=sessionState(d,en)
+ const localizedToast=toast?(en?localizeData({status:toast},'en').status:toast):''
+ const regular=panel!=='focus'&&panel!=='settings'&&!!panel
+ const panelContent=id=><Panel {...props} selectTone={selectTone} lines={lines} toggleLines={toggleLines} commit={commit} id={id} pref={pref} change={change} changeLang={changeLang}/>
+ return <div className={'app p'+displayed+(compact?' compact':'')} data-tone={tone} style={{'--accent':swatch[3],'--deep':swatch[4],'--link':swatch[5],'--pigment':swatch[6]}}>
+   <div className="sky" aria-hidden="true">
+    <Optics theme={theme} tone={tone} lines={lines}/>
+   </div>
+   <div className="mast">
+     <Brand preview={d.readOnly} en={en}/>
+     <div className="actions"><ColorWell tone={tone} select={selectTone} en={en}/><LightSwitch theme={theme} change={change} en={en}/>
+     <Button size="lg" icon={<Settings2/>} aria-label={en?'Settings':'设置'} title={en?'Settings':'设置'} onClick={e=>open('settings',e)}/>
+     <QuickMenu aria-label={en?'More actions':'更多操作'} items={[
+      {label:d.fullscreen?(en?'Exit Full Screen':'退出全屏'):(en?'Full Screen':'全屏显示'),icon:<Maximize2/>,onSelect:()=>send('full')},
+      {label:en?'Match Report':'对局报告',icon:<FileText/>,onSelect:()=>send('report')},
+      {label:en?'Hardware Status':'本机状态',icon:<Cpu/>,onSelect:()=>open('device')},
+      'separator',{label:en?'End & Restore':'结束并恢复',icon:<RefreshCw/>,disabled:!d.active&&!d.pending,onSelect:()=>send('restore')}
+     ]}/>
+     </div>
+   </div>
+   <ScrollArea ref={scroller} bar={78} foot={104} className="scroll" onScroll={e=>{const y=e.currentTarget.scrollTop;if(y>85||y<38)setCompact(y>85)}}>
+     <main><Content Page={Page} view={props} net={displayed===1} covered={panel==='settings'||panel==='focus'}/></main>
+   </ScrollArea>
+   <nav aria-label={en?'Primary Navigation':'主导航'}>
+     <Dock tabs={tabs} page={page} go={go} lang={lang}/>
+     <div className="quick" data-state={rawState}><Button size="lg" aria-label={(en?'Focus Settings, ':'专注设置，')+dispState} title={(en?'Extreme Mode · ':'极限模式 · ')+dispState}
+       icon={<Zap fill={d.extreme&&d.active?'currentColor':'none'}/>} onClick={e=>open('focus',e)}/><i aria-hidden="true"/></div>
+   </nav>
+   {d.banner?<Glass className="notice" style={{borderRadius:23}} role="status"><div><b>{d.banner}</b><p>{d.body}</p></div><button className="jump" aria-label={en?'Dismiss':'知道了'} onClick={()=>send('dismiss')}><X size={18}/></button></Glass>:localizedToast&&<div className="toast" role="status">{localizedToast}</div>}
+   {['focus','settings'].map(id=><FastPanel key={id} active={panel===id} source={origin} name={id} title={nameMap[id]} en={en} footer={footer[id]} onDismiss={()=>setPanel('')}>{panelContent(id)}</FastPanel>)}
+   <Modal ref={modal} open={regular} className="crystalForm" title={nameMap[panel]||'Flux'} onOpenChange={v=>{if(!v)setPanel('')}} footer={footer[panel]}>
+     {regular&&<div className="inside">{panelContent(panel)}</div>}
+   </Modal>
+   <Dialog open={!!dialog} title={prompts[dialog]?.[0]||'Flux'} description={prompts[dialog]?.[1]+(dialog==='network'&&d.options.both.value?(en?' Also caps outbound upload for '+d.appsList[d.app]+'.':' 同时限制 '+d.appsList[d.app]+' 的上传。'):'')} onOpenChange={v=>{if(!v)setDialog('')}} actions={<><Button onClick={()=>setDialog('')}>{en?'Cancel':'取消'}</Button><Button variant="filled" onClick={()=>{commit(dialog);setDialog('')}}>{en?'Continue':'继续'}</Button></>}/>
+ </div>
+}
+createRoot(document.getElementById('root')).render(<App/>)

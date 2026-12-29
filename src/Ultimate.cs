@@ -1,0 +1,288 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using Microsoft.Win32;
+
+namespace Flux {
+partial class Desktop {
+    const string Preferences=@"Software\FluxDesktop\Preferences";
+    const string Launch="开启极限游戏模式",Finish="结束并恢复";
+    Guard guard;
+    PlayLog run;
+    TextBlock coreStatus,heatStatus,guardState,netGuard,activity,loadInfo,topUp,topDown,gameReady;
+    CheckBox smartLimit,allowSync,yieldApps;
+    Button reports;
+    bool finishing,exitSoon,inspecting,manualResume,hadWifi;
+    DateTime checkNext;
+    bool pressureOn;
+    string reportPath="";
+#if QA
+    bool skipGuard,simulateExit,simulateEntry;
+#endif
+
+
+    void OpenReports(){
+        try{
+            Directory.CreateDirectory(PlayLog.Folder);
+            if(reportPath==""||!File.Exists(reportPath)){
+                var file=new DirectoryInfo(PlayLog.Folder).GetFiles("*.txt").OrderByDescending(x=>x.LastWriteTime).FirstOrDefault();
+                if(file!=null)reportPath=file.FullName;
+            }
+            if(reportPath==""){Tell("还没有本机报告","开启极限游戏模式并进入游戏，结束后可在这里打开报告。");return;}
+            Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"notepad.exe"),"\""+reportPath+"\""){UseShellExecute=false});
+        }catch(Exception ex){Info(ex.Message);}
+    }
+    void RememberAuto(){
+        if(demo||ReadOnlyMode)return;
+#if QA
+        return;
+#else
+        try{
+            using(var k=Registry.CurrentUser.CreateSubKey(Preferences)){
+                k.SetValue("AutoUltimate",auto.IsChecked==true?1:0,RegistryValueKind.DWord);
+            }
+        }catch{Note("本次有效，未能保存自动模式偏好。");}
+#endif
+    }
+    void RememberOptions(){
+#if !QA
+        if(demo||ReadOnlyMode)return;
+        try{
+            using(var k=Registry.CurrentUser.CreateSubKey(Preferences)){
+                k.SetValue("AutoLimit",smartLimit.IsChecked==true?1:0,RegistryValueKind.DWord);
+                k.SetValue("YieldApps",yieldApps.IsChecked==true?1:0,RegistryValueKind.DWord);
+                k.SetValue("PauseClients",allowSync.IsChecked==true?1:0,RegistryValueKind.DWord);
+            }
+        }catch{Note("未保存偏好，本次仍有效。");}
+#endif
+    }
+    void LoadAuto(){
+#if !QA
+        if(!demo)try{
+            using(var k=Registry.CurrentUser.OpenSubKey(Preferences)){
+                auto.IsChecked=k!=null&&Object.Equals(k.GetValue("AutoUltimate"),1);
+                smartLimit.IsChecked=k==null||!Object.Equals(k.GetValue("AutoLimit"),0);
+                yieldApps.IsChecked=k==null||!Object.Equals(k.GetValue("YieldApps"),0);
+                allowSync.IsChecked=k!=null&&Object.Equals(k.GetValue("PauseClients"),1);
+            }
+        }catch{}
+#endif
+        foreach(var box in new[]{smartLimit,allowSync,yieldApps}){box.Checked+=(o,e)=>RememberOptions();box.Unchecked+=(o,e)=>RememberOptions();}
+        auto.Checked+=(o,e)=>RememberAuto();auto.Unchecked+=(o,e)=>RememberAuto();
+    }
+    static string Rank(List<Flow> flows,bool sent){
+        Func<Flow,double> rate=x=>sent?x.Up:x.Down;
+        var lines=flows.Where(x=>rate(x)>0).OrderByDescending(rate).Take(4).Select((a,i)=>(i+1)+"    "+a.App+"    "+TrafficPlot.Rate(rate(a))).ToArray();
+        return lines.Length==0?"当前无可归属流量":String.Join("\n",lines);
+    }
+    void Receive(PlayLog log,string msg){
+        if(log!=run||msg.Length<2||msg[1]!='|')return;
+        var body=msg.Substring(2);
+        switch(msg[0]){
+            case 'A':log.Authorized=true;guardState.Text=body;break;
+            case 'C':loadInfo.Text=body;notice.Text+="\n"+body;break;
+            case 'S':log.Source=body;break;
+            case 'N':
+                guardState.Text=log.LastNet=body;
+                if(!finishing)Tell(body.Contains("无法")||session.Incomplete?"极限模式已开启，部分功能不可用":"极限游戏模式已开启，可以开始游戏了",
+                    batchResult.Text+"\n"+body+"   ·   "+netGuard.Text,body.Contains("无法")||session.Incomplete);
+                break;
+            case 'Q':netGuard.Text=log.LastLimit=body;limitInfo.Text=body;break;
+            case 'Y':activity.Text=body;break;
+            case 'P':break;
+            case 'E':log.Stopped=true;guardState.Text=body;break;
+            case 'R':
+                var flows=new List<Flow>();
+                foreach(var item in body.Split(';')){
+                    var col=item.Split('|');long up,down;
+                    if(col.Length==3&&long.TryParse(col[1],out up)&&long.TryParse(col[2],out down))flows.Add(new Flow{App=col[0],Up=up/1e6,Down=down/1e6});
+                }
+                log.Track(flows);
+                if(W.IsActive){topUp.Text=Rank(flows,true);topDown.Text=Rank(flows,false);}
+                return;
+            case 'F':
+                var parts=body.Split('|');long tick;
+                if(parts.Length!=3||!long.TryParse(parts[0],out tick))return;
+                var us=parts[1].Split(',').Select(x=>{int u;return int.TryParse(x,out u)?u:0;}).Where(x=>x>0).ToArray();
+                var match=log.During.LastOrDefault(x=>x.Tick<=tick+Stopwatch.Frequency/2);
+                if(match!=null&&tick-match.Tick>Stopwatch.Frequency*2)match=null;
+                log.Frames.Add(us,match);
+                log.Trace.Push(us,tick,log.During,false,parts[2]);
+                if(trial!=null&&profile>0&&tick>trialStart&&tick-(long)(us.Sum(v=>(long)v)*Stopwatch.Frequency/1e6)>=trialStart){
+                    trial.Push(us,tick,log.During,true,parts[2]);
+                    if(trial.Complete){trial.Hint=GameLoad.Explain(log.During.Where(x=>x.Tick>=trialStart));FinishTrial(trial);}
+                }
+                log.Source="前台已采集 "+(int)(log.Frames.Duration/1e6)+" 秒";
+                return;
+            default:return;
+        }
+        log.Log(body);
+        if(msg[0]=='Q'||msg[0]=='C'||msg[0]=='N')UpdateSummary();
+    }
+    void UpdateSummary(){
+        if(run==null||finishing)return;
+        gameReady.Text=(run.Seen?"游戏中":"已就绪，等待游戏")+"   ·   "+(run.Authorized?"管理员内核增强":run.Warn?"基础模式":"等待授权")+"   ·   0.50ms 时钟锁定   ·   "+(run.Source==""?"监测中":run.Source)+"   ·   "+(pressureOn&&smartLimit.IsChecked==true?"拥塞保护检查中":run.LastLimit!=""?run.LastLimit:run.Transfers>0?(smartLimit.IsChecked==true?"上传保护待命":"流量监测中"):"等待网络数据");
+        if(run.Transfers>0){
+            topUp.Text=Rank(run.Current,true);topDown.Text=Rank(run.Current,false);
+        }
+        if(run.Seen&&run.During.Count>=10){
+            var segment=run.During.AsEnumerable().Reverse().Take(30).TakeWhile(s=>s.Link==run.During.Last().Link).ToList();
+            var stats=new Summary(segment.Select(s=>s.Net));var prior=new Summary(run.Before.Select(s=>s.Net));
+            netResult.Text=PlayLog.Describe(segment);
+            comparison.Text=prior.Good>=10&&stats.Good>=10&&run.Before.Last().Link==segment.First().Link?
+                "相对启动前公网 P95 "+(stats.P95-prior.P95).ToString("+0;-0;0")+" ms   ·   同一探测节点，负载可能不同。":"未取得足量同链路基线，显示当前读数。";
+        }
+    }
+    async void StartGuard(PlayLog log){
+#if QA
+        if(skipGuard){log.Warn=true;return;}
+#endif
+        int force=limitOnOptimize.IsChecked==true&&limitApp.SelectedIndex>=0?
+            Array.IndexOf(GameQos.Allowed,Path.GetFileNameWithoutExtension(UploadLimit.Apps[limitApp.SelectedIndex])):-1;
+        guard=new Guard{AllowYield=yieldApps.IsChecked==true};
+        guard.Begin(line=>{if(!W.Dispatcher.HasShutdownStarted)W.Dispatcher.BeginInvoke(new Action(()=>Receive(log,line)));},smartLimit.IsChecked==true,force,true);
+        int result=await guard.Job;
+        if(run!=log||finishing||closing)return;
+        log.Warn=true;log.Authorized=false;
+        var reason=result==1223?"未获管理员授权":"管理员监测已停止（"+result+"）";
+        guardState.Text=reason;netGuard.Text="保留整机网络探测，未启用自动限速。";
+        log.Log(reason);UpdateSummary();
+        Tell("基础性能设置仍生效",reason+"。应用流量、自动限速、处理器增强和自动测帧不可用。",true);
+    }
+    void SetBusy(bool active){
+        foreach(var control in new Control[]{record,networkOptimize,limitApp,limitButton,limitOnOptimize,smartLimit,allowSync,yieldApps,compareButton,choice})
+            if(control!=null)control.IsEnabled=!active;
+        if(active)record.Content="自动测帧";
+        else record.Content=Label("perf","帧率采样","Ink");
+    }
+    void BeginUltimate(){
+        if(demo||finishing)return;
+        if(extreme){Restore();return;}
+        if(capture!=null||starting||limit!=null&&limit.Active){Tell("请先结束当前采样或手动限速","结束后再开启，可避免重复监测或策略冲突。",true);return;}
+        if(inspecting||!findApps.IsEnabled){Tell("后台检测中","检测完成后再开启极限游戏模式。");return;}
+        if(!session.Active&&Session.Pending){Tell("存在未恢复的设置","请在设置中点击立即恢复。",true);return;}
+        var s=samples.LastOrDefault();
+        recordPending=reviewing=netOnly=blockAuto=manualResume=false;
+        ResetComparison();extreme=true;wallpaperChecked=false;
+        pressureOn=false;
+        var log=run=new PlayLog{Device=hw.Cpu+"  ·  "+hw.Gpu+"  ·  "+hw.Memory,Screen=hw.Video};
+        log.Before.AddRange(WindowData(30).AsEnumerable().Reverse().TakeWhile(x=>s!=null&&x.Link==s.Link).Reverse());
+        bool playing=Sensors.Running(Sensors.Game);
+        log.Seen=playing;
+        hadWifi=s!=null&&s.Wifi&&Power.AC;
+        var settings=session.Start(true,hadWifi,true,true,playing,true);
+        if(report!=null&&report.Seconds>=10&&report.Low>0&&report.Fps>0){
+            log.Reference=report.Peak>=0?"最近一次手动采样":"上一局";
+            log.ReferenceFps=report.Fps;log.ReferenceLow=report.Low;
+        }
+        report=null;recent.Clear();EstimateUI();
+        if(!hadWifi)settings+="\n无线策略等待插电及 Wi-Fi，网线无需此项。";
+        log.Log(settings);SetBusy(true);ProfileUI();PresentStudy(log.Trace,true);
+
+        FocusDisplay(settings);
+        optimize.IsEnabled=false;
+        optimize.Content="极限模式已接管";
+        guardState.Text="正在请求 Windows 管理员授权…";loadInfo.Text="";
+        activity.Text="正在核对游戏配置及后台隐藏负载…";
+        netGuard.Text=smartLimit.IsChecked==true?"按需限速待命   ·   仅处理已知下载器":"自动限速已关闭";
+        topUp.Text=topDown.Text="等待应用流量样本";
+        netResult.Text="正在监测上传、网关和公网延迟。";
+        comparison.Text="启动前    "+PlayLog.Describe(log.Before);
+        UpdateSummary();StartGuard(log);
+        if(playing)TryWallpaper(log);
+        checkNext=DateTime.UtcNow.AddSeconds(25);
+        AutoInspect(log,true);
+    }
+    void TryWallpaper(PlayLog log){
+        if(manualResume||wallpaperChecked)return;
+#if QA
+        wallpaperChecked=true;return;
+#else
+        var note=PauseWallpaper();
+        activity.Text=note;log.Log(note);
+#endif
+    }
+    async void AutoInspect(PlayLog log,bool full){
+        if(inspecting||!findApps.IsEnabled||finishing||log!=run)return;
+        inspecting=true;
+        var history=WindowData(60);var current=hw;
+        try{
+            if(full){
+                LockList(true);optimize.IsEnabled=false;
+                auditState.Text="正在自动体检…";
+            }
+            var found=await Task.Run(()=>Occupant.Discover(false));
+            if(log!=run||finishing)return;
+            if(full){
+                var rows=await Task.Run(()=>Audit.Run(current,history,null));
+                if(log!=run||finishing)return;
+                ShowResults(rows);lastScan=DateTime.Now;
+                RenderApps(found);
+                foreach(var a in rows.Where(x=>x.Check||x.Title.Contains("多线程")||x.Title.Contains("画面")))log.Log(a.Title+"   "+a.Detail);
+                var attention=rows.FirstOrDefault(x=>x.Check&&x.Title.Contains("多线程"));
+                if(attention!=null)Tell("极限模式已开启，请核对多线程渲染",attention.Detail,true);
+            }
+            var hot=found.Where(x=>x.Cpu>=1||x.Gpu>=3).OrderByDescending(x=>x.Cpu+Math.Max(0,x.Gpu)).ToList();
+            string desc=found.Count+" 组驻留（"+found.Count(x=>x.Hidden)+" 组隐藏无窗口）  ·  "+(hot.Count==0?"未发现明显计算抢占":"高占用: "+String.Join("、",hot.Take(3).Select(x=>x.Display)));
+            if(full)log.Log(desc);
+            var allowed=found.Where(x=>x.CanPause&&(x.Suggested||(allowSync.IsChecked==true&&(x.Key=="OneDrive"||x.Key=="PhoneLink"))));
+            var pending=allowed.SelectMany(x=>x.Members).Where(m=>!pauses.Has(m.Id)).ToList();
+#if QA
+            pending=pending.Where(m=>m.Name=="FluxWindowFixture").ToList();
+#endif
+            if(!manualResume&&pending.Count>0&&Sensors.Running(Sensors.Game)){
+                pauses.Queue(pending);
+                var detail=pauses.Update(true);
+                if(detail!=null){log.Log(detail);PauseReceipt(detail);}
+            }
+            activity.Text=desc+(pauses.Pending?"   ·   已有后台暂停或预约":"");
+        }catch(Exception ex){log.Log("自动检测未完成  "+ex.Message);activity.Text=ex.Message;}
+        finally{
+            if(full){LockList(false);optimize.IsEnabled=!extreme&&lastScan!=DateTime.MinValue;}
+            inspecting=false;
+        }
+    }
+    void UltimateTick(Sample s){
+        if(run==null||finishing)return;
+        if(!String.IsNullOrWhiteSpace(hw.Video)){run.Device=hw.Cpu+"  ·  "+hw.Gpu+"  ·  "+hw.Memory;run.Screen=hw.Video;}
+        if(!s.Wifi||!Power.AC)hadWifi=false;
+        if(s.Wifi&&Power.AC&&!hadWifi){
+            hadWifi=true;
+            try{string result=session.Wireless();run.Log(result);netResult.Text=result;}catch(Exception ex){run.Log(ex.Message);netResult.Text=ex.Message;}
+        }
+        if(s.Game){
+            if(!run.Seen){run.Seen=true;checkNext=DateTime.UtcNow;ExtremeKernel.BoostGamePriority(true);}
+            run.During.Add(s);TryWallpaper(run);
+            var health=new LinkWatch(samples.Skip(Math.Max(0,samples.Count-89)).Concat(new[]{s}).ToList());
+            if(health.Spikes>0||health.Jitter>=9)run.HighDelaySamples++;
+            if(s.Id==""||health.State=="两条探测同时中断")run.OutageSamples++;
+            if(run.During.Count>1&&run.During[run.During.Count-2].Link!=s.Link)run.LinkChanges++;
+            if(health.State!=run.LinkState){
+                if(health.Warning||run.LinkState!="")run.Log("网络   "+health.State+"    "+health.Metrics);
+                run.LinkState=health.State;
+            }
+#if QA
+            if(!simulateEntry&&guard!=null)guard.Calm(health.Calm);
+#else
+            if(guard!=null)guard.Calm(health.Calm);
+#endif
+            if(pressureOn!=health.Pressure){
+                pressureOn=health.Pressure;
+                if(guard!=null)guard.Pressure(pressureOn);
+                if(pressureOn)run.Log(smartLimit.IsChecked==true?"网络异常伴随上传，开始核对下载器流量。":"网络异常伴随上传，自动限速已关闭。");
+            }
+            if(DateTime.UtcNow>=checkNext&&!inspecting){
+                checkNext=DateTime.UtcNow.AddSeconds(30);
+                AutoInspect(run,false);
+            }
+        }
+        if(W.IsActive)UpdateSummary();
+    }
+}
+}
+

@@ -1,0 +1,151 @@
+using System;
+using System.Linq;
+using System.IO;
+using System.Diagnostics;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
+namespace Flux {
+sealed class Second {
+    public int Index,Frames,Slow,Severe,Worst,Dropped,Known;
+    public string Missing{get{return Known==0?"—":Dropped+"/"+Known;}}
+    public long Total;
+    public double Hot=-1,Gpu=-1,Net=-1,Up=-1;
+    public double Rate {get{return Total<=0?-1:Frames*1e6/Total;}}
+    public double Average {get{return Frames==0?-1:Total/1e3/Frames;}}
+    public void Add(int us,Sample s,int drop){
+        if(drop>=0){Known++;if(drop==1)Dropped++;}
+        Frames++;Total+=us;Worst=Math.Max(Worst,us);
+        if(us>8333)Slow++;if(us>16667)Severe++;
+        if(s!=null){Hot=s.Hot;Gpu=s.GameGpu;Net=s.Net;Up=s.Up;}
+    }
+    public string Text(){
+        return "第 "+(Index+1)+" 秒    ·    "+Plot.F(Rate,"0.0")+" FPS    ·    最慢 "+Plot.F(Worst/1000.0,"0.00")+" ms    ·    超 8.33 / 16.67 ms   "+Slow+" / "+Severe+" 帧    ·    未显示 "+Missing+"\n最忙逻辑处理器 "+Plot.F(Hot)+"%    ·    游戏 3D "+Plot.F(Gpu)+"%    ·    公网 "+Plot.F(Net)+" ms    ·    上传 "+Plot.F(Up,"0.00")+" Mbps";
+    }
+}
+sealed class Trace {
+    public readonly List<Second> Bins=new List<Second>();
+    public readonly FrameLog Stat=new FrameLog();
+    public string Source="",Hint="";
+    public long Origin,Last;
+    public int Split;
+    public double SavedLow=-1;
+    public double Low {get{return SavedLow>0?SavedLow:Stat.Low;}}
+    public bool Complete{get{return Stat.Duration>=45000000;}}
+    public void Push(int[] us,long end,List<Sample> nearby,bool limit,string marks=""){
+        if(us.Length==0)return;
+        long hz=Stopwatch.Frequency,period=us.Sum(x=>(long)x);
+        double scale=hz/1e6;
+        long start=end-(long)(period*scale);
+        if(Origin==0)Origin=start;
+        if(Last>0&&start-Last>hz/2)Split++;
+        long offset=0;int used=0;
+        Sample s=null;
+        foreach(int v in us){
+            if(limit&&Stat.Duration+offset>=45000000)break;
+            if(v<=0)continue;
+            long stamp=start+(long)(offset*scale);
+            int sec=(int)Math.Max(0,(stamp-Origin)/hz);
+            if(sec>86400)break;
+            if(Bins.Count==0||Bins[Bins.Count-1].Index!=sec||s==null&&used==0){
+                if(Bins.Count==0||Bins[Bins.Count-1].Index!=sec)Bins.Add(new Second{Index=sec});
+                s=null;
+                if(nearby!=null)for(int k=nearby.Count-1;k>=0&&nearby[k].Tick>=stamp-2*hz;k--){
+                    if(nearby[k].Tick<=stamp+hz/2){s=nearby[k];break;}
+                }
+            }
+            Bins[Bins.Count-1].Add(v,s,used>=marks.Length?-1:marks[used]=='1'?1:marks[used]=='0'?0:-1);
+            offset+=v;used++;
+        }
+        Last=start+(long)(offset*scale);
+        Stat.Add(used==us.Length?us:us.Take(used).ToArray(),null);
+    }
+    public static Trace From(FrameReport data,List<Sample> nearby,string name,bool limit){
+        var a=new Trace{Source=name};
+        var chunk=new List<int>();var marks=new StringBuilder();long prev=0;
+        foreach(var f in data.Main){
+            int us=(int)Math.Max(1,Math.Round(f.Ms*1000));
+            if(prev>0&&(Math.Abs((f.Tick-prev)*1e6/Stopwatch.Frequency-us)>5000||chunk.Count>=600)){
+                a.Push(chunk.ToArray(),prev,nearby,limit,marks.ToString());chunk.Clear();marks.Clear();
+                if(limit&&a.Complete)break;
+            }
+            chunk.Add(us);marks.Append(f.Dropped==1?'1':f.Dropped==0?'0':'?');prev=f.Tick;
+        }
+        if(chunk.Count>0)a.Push(chunk.ToArray(),prev,nearby,limit,marks.ToString());
+        a.Hint=GameLoad.Explain(nearby==null?null:nearby.Where(t=>t.Tick>=a.Origin-Stopwatch.Frequency/2&&t.Tick<=a.Last+Stopwatch.Frequency/2));
+        return a;
+    }
+    public string Drops{get{int n=Bins.Sum(x=>x.Known);return n==0?"标记不可用":Bins.Sum(x=>x.Dropped).ToString("N0")+" / "+n.ToString("N0");}}
+    public Second Lowest {get{return Bins.Where(b=>b.Total>=800000).OrderBy(b=>b.Rate).FirstOrDefault();}}
+    public Second Longest {get{return Bins.OrderByDescending(b=>b.Worst).FirstOrDefault();}}
+    public double Best(int span){
+        double top=-1;int n=0;long total=0;
+        for(int j=0;j<Bins.Count;j++){
+            var b=Bins[j];n+=b.Frames;total+=b.Total;
+            if(j>=span){n-=Bins[j-span].Frames;total-=Bins[j-span].Total;}
+            if(j+1<span||b.Index-Bins[j+1-span].Index!=span-1||total<span*980000L)continue;
+            top=Math.Max(top,n*1e6/total);
+        }
+        return top;
+    }
+    public string Finding(){
+        var lo=Lowest;var max=Longest;
+        if(max==null)return "等候前台帧时间。";
+        return (lo==null?"不足一秒":("第 "+(lo.Index+1)+" 秒最低 "+Plot.F(lo.Rate,"0.0")+" FPS"))+"    ·    第 "+(max.Index+1)+" 秒最慢帧 "+Plot.F(max.Worst/1000.0,"0.00")+" ms    ·    超 8.33 ms 共 "+Stat.Slow+" 帧";
+    }
+}
+sealed class Trial {
+    public double Peak,Best,Avg,Low;
+    public int Mode;
+    public string Key;
+    public static string[] Names={"原始设置","极限模式","极限＋自选设置"};
+    public static string Fingerprint(Hardware h,bool ac){
+        string text=String.Join("|",h.Cpu,h.Gpu,h.Model,h.Driver,h.Video,h.Memory,ac?"ac":"dc");
+        using(var hash=System.Security.Cryptography.SHA256.Create())return BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(text))).Replace("-","");
+    }
+    public static Trial Make(Trace t,string key,int mode){
+        if(!t.Complete||t.Split>0||t.Stat.Low<=0||t.Best(5)<=0||t.Last-t.Origin>46*Stopwatch.Frequency)return null;
+        return new Trial{Avg=t.Stat.Average,Low=t.Stat.Low,Peak=t.Best(1),Best=t.Best(5),Mode=mode,Key=key};
+    }
+    static string Folder{get{return Path.Combine(PlayLog.Folder,"Trials");}}
+    public void Save(){
+        Directory.CreateDirectory(Folder);
+        string file=Path.Combine(Folder,DateTime.Now.ToString("yyyyMMdd-HHmmss-fff")+"-"+Guid.NewGuid().ToString("N").Substring(0,6)+".tsv");
+        var c=CultureInfo.InvariantCulture;
+        File.WriteAllText(file,String.Join("\t",Key,Mode.ToString(c),Peak.ToString("R",c),Best.ToString("R",c),Avg.ToString("R",c),Low.ToString("R",c)));
+    }
+    public static List<Trial> Read(string key){
+        var a=new List<Trial>();
+        if(!Directory.Exists(Folder))return a;
+        foreach(var f in Directory.EnumerateFiles(Folder,"*.tsv").OrderByDescending(x=>x).Take(180))try{
+            if(new FileInfo(f).Length>1024)continue;
+            var z=File.ReadAllText(f).Trim().Split('\t');
+            if(z.Length!=6||z[0]!=key)continue;
+            var v=z.Skip(2).Select(x=>Double.Parse(x,CultureInfo.InvariantCulture)).ToArray();
+            int mode=int.Parse(z[1]);
+            if(mode<0||mode>=Names.Length||!v.All(x=>x>0&&x<10000))continue;
+            a.Add(new Trial{Mode=mode,Key=key,Peak=v[0],Best=v[1],Avg=v[2],Low=v[3]});
+        }catch{}
+        return a;
+    }
+    public static string Compare(IEnumerable<Trial> values){
+        var lines=new List<string>();var done=new List<Trial>();
+        for(int i=0;i<Names.Length;i++){
+            var a=values.Where(x=>x.Mode==i).Take(3).ToArray();
+            string line=Names[i]+"   "+a.Length+"/3";
+            if(a.Length>0){
+                var t=new Trial{Mode=i,Peak=LinkWatch.Median(a.Select(x=>x.Peak)),Best=LinkWatch.Median(a.Select(x=>x.Best)),Avg=LinkWatch.Median(a.Select(x=>x.Avg)),Low=LinkWatch.Median(a.Select(x=>x.Low))};
+                line+=String.Format("     峰值 {0:0.0}    最佳 5 秒 {1:0.0}    平均 {2:0.0}    1% Low {3:0.0}",t.Peak,t.Best,t.Avg,t.Low);
+                if(a.Length==3)done.Add(t);
+            }
+            lines.Add(line);
+        }
+        string verdict="任选两组各完成 3 轮后，分别比较峰值与低帧。";
+        if(done.Count>=2){
+            Func<Func<Trial,double>,string> win=f=>String.Join(" / ",done.Where(x=>Math.Round(f(x),1)==Math.Round(done.Max(f),1)).Select(x=>Names[x.Mode]));
+            verdict="峰值最高   "+win(x=>x.Peak)+"     ·     低帧最高   "+win(x=>x.Low);
+        }
+        return verdict+"\n"+String.Join("\n",lines);
+    }
+}
+}

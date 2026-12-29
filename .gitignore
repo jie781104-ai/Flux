@@ -1,0 +1,17 @@
+node_modules/
+dist/
+release*/
+delivery/
+preview/
+tools/sdk/
+tools/webview.zip
+tools/SetupQA-*/
+*.zip
+web/app.js
+*.log
+*.local
+.env*
+.vs/
+*.user
+Thumbs.db
+tools/film-*/
