@@ -1,4 +1,4 @@
-# Flux 8.1.1 · Windows x64
+# Flux 8.1.2 · Windows x64
 
 把帧率、电脑负载和网络延迟放在同一条时间线上。对局卡顿时，可以逐秒对照电脑和网络发生了什么。
 
@@ -33,7 +33,7 @@ Use Windows PowerShell, the x64 .NET Framework 4.8 compiler, Node.js 22+ and pnp
 - .\build.ps1 builds dist\Flux.exe with the embedded UI. The release channel is in assets/channel.txt. Set it to local for disconnected builds.
 - .\tests\conn.ps1 checks diagnostic decisions and makes a live connectivity probe without applying network repairs.
 - .\package.ps1 creates a portable ZIP and verifies each entry.
-- .\prepare.ps1 -Repository OWNER/REPO configures the release channel and docs, rebuilds and verifies the installer. No uploads. Use this command in a release checkout only. Publish Flux-Setup.exe and SHA256SUMS.txt from delivery\site under a matching stable tag such as v8.1.1 before enabling the docs site. Enable Issues for feedback.
+- .\prepare.ps1 -Repository OWNER/REPO configures the release channel and docs, rebuilds and verifies the installer. No uploads. Use this command in a release checkout only. Publish Flux-Setup.exe and SHA256SUMS.txt from delivery\site under a matching stable tag such as v8.1.2 before enabling the docs site. Enable Issues for feedback.
 
 ## License
 

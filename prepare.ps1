@@ -13,7 +13,7 @@ try {
     if(!(Test-Path preview)){New-Item -ItemType Directory -Path preview|Out-Null}
     & .\build.ps1
     & .\package.ps1 -UseCurrentBuild
-    $zip=Get-ChildItem -File -Filter 'Flux-Liquid-8.1.1-Windows-x64*.zip' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    $zip=Get-ChildItem -File -Filter 'Flux-Liquid-8.1.2-Windows-x64*.zip' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if(!$zip){throw 'Missing portable archive'}
     & .\distribution\build-setup.ps1 -Archive $zip.Name
     $hash=(Get-FileHash delivery\site\Flux-Setup.exe).Hash

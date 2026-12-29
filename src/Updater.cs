@@ -8,7 +8,7 @@ using System.Web.Script.Serialization;
 using System.Collections.Generic;
 namespace Flux{
 static class Updater{
- public const string CurrentVersion="8.1.1";
+ public const string CurrentVersion="8.1.2";
  static readonly string repository=ReadChannel();
  static string ReadChannel(){
   using(var reader=new StreamReader(typeof(Updater).Assembly.GetManifestResourceStream("channel"))){
@@ -24,6 +24,11 @@ static class Updater{
    return v>new Version(CurrentVersion)?v.ToString():"";
  }
  public static string Latest(){
+  // The legacy compiler can default to SSL 3.0 / TLS 1.0 before any Wi-Fi checks run.
+  // Leave system defaults alone when the framework already uses them.
+  var protocols=ServicePointManager.SecurityProtocol;
+  if((int)protocols!=0 && (protocols&SecurityProtocolType.Tls12)==0)
+    ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
   var request=(HttpWebRequest)WebRequest.Create("https://api.github.com/repos/"+repository+"/releases/latest");
   request.UserAgent="Flux/"+CurrentVersion;request.AllowAutoRedirect=false;
   request.Timeout=request.ReadWriteTimeout=7000;
@@ -44,7 +49,7 @@ partial class Desktop{
  async void CheckChannel(bool manual){
   if(checkingUpdate||demo||ReadOnlyMode||closing)return;
   if(Updater.GetRepo()==""){
-   if(manual)Info(englishUI?"Local build 8.1.1. Public releases are not connected yet.":"本地版本 8.1.1。公开发布渠道尚未启用。");
+   if(manual)Info(englishUI?"Local build 8.1.2. Public releases are not connected yet.":"本地版本 8.1.2。公开发布渠道尚未启用。");
    return;
   }
   if(session.Active||extreme||Sensors.Running(Sensors.Game)){
