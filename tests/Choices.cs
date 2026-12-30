@@ -115,6 +115,13 @@ partial class Desktop{
             await Task.Delay(550);
             Check(await ui.ExecuteScriptAsync("!!document.querySelector('dialog[open] .wheelArea')")=="true","wheel test panel");
             await Shot("wheel102");
+            await ui.ExecuteScriptAsync("document.querySelector('dialog[open] button')?.click()");
+            await Task.Delay(500);
+            Switch(1);Publish();await Task.Delay(1100);
+            await ui.ExecuteScriptAsync("Array.from(document.querySelectorAll('button')).find(x=>/VPN/.test(x.innerText))?.click()");
+            await Task.Delay(600);
+            Check(await ui.ExecuteScriptAsync("!!document.querySelector('dialog[open] .regionStatus')")=="true","independent VPN dialog");
+            await Shot("region11");
             var synthetic=run=new PlayLog{Quiet=true};
             session.Active=extreme=true;eligibleSession=true;
             synthetic.Live=true;synthetic.SceneId=3;

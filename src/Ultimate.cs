@@ -11,11 +11,12 @@ using Microsoft.Win32;
 namespace Flux {
 partial class Desktop {
     const string Preferences=@"Software\FluxDesktop\Preferences";
+    readonly RadioLease gameRadio=new RadioLease();
     const string Launch="开启极限游戏模式",Finish="结束并恢复";
     Guard guard;
     PlayLog run;
     TextBlock coreStatus,heatStatus,guardState,netGuard,activity,loadInfo,topUp,topDown,gameReady;
-    CheckBox quietNet,smartLimit,allowSync,yieldApps;
+    CheckBox quietNet,smartLimit,allowSync,yieldApps,scanLease;
     Button reports;
     bool finishing,exitSoon,inspecting,manualResume;
     DateTime checkNext;
@@ -29,8 +30,8 @@ partial class Desktop {
     void OpenReports(){
         try{
             Directory.CreateDirectory(PlayLog.Folder);
-            if(reportPath==""||!File.Exists(reportPath)){
-                var file=new DirectoryInfo(PlayLog.Folder).GetFiles("*.txt").OrderByDescending(x=>x.LastWriteTime).FirstOrDefault();
+            if(run!=null||reportPath==""||!File.Exists(reportPath)){
+                var file=PlayLog.LatestLocal();
                 if(file!=null)reportPath=file.FullName;
             }
             if(reportPath==""){Tell("还没有本机报告","开启极限游戏模式并进入游戏，结束后可在这里打开报告。");return;}
@@ -55,6 +56,7 @@ partial class Desktop {
         try{
             using(var k=Registry.CurrentUser.CreateSubKey(Preferences)){
                 k.SetValue("QuietNetwork",quietNet.IsChecked==true?1:0,RegistryValueKind.DWord);
+                k.SetValue("ScanTrial",scanLease.IsChecked==true?1:0,RegistryValueKind.DWord);
                 k.SetValue("AutoLimit",smartLimit.IsChecked==true?1:0,RegistryValueKind.DWord);
                 k.SetValue("YieldApps",yieldApps.IsChecked==true?1:0,RegistryValueKind.DWord);
                 k.SetValue("PauseClients",allowSync.IsChecked==true?1:0,RegistryValueKind.DWord);
@@ -66,17 +68,19 @@ partial class Desktop {
 #if !QA
         if(!demo)try{
             using(var k=Registry.CurrentUser.OpenSubKey(Preferences)){
-                auto.IsChecked=k!=null&&Object.Equals(k.GetValue("AutoUltimate"),1);
-                wifiAuto=k!=null&&Object.Equals(k.GetValue("DetectOffline"),1);
-                autoRecover=k!=null&&Object.Equals(k.GetValue("RecoverOffline"),1);
-                quietNet.IsChecked=PassiveLink.ByDefault(k==null?null:k.GetValue("QuietNetwork"));
-                smartLimit.IsChecked=k!=null&&Object.Equals(k.GetValue("AutoLimit"),1);
-                yieldApps.IsChecked=k==null||!Object.Equals(k.GetValue("YieldApps"),0);
-                allowSync.IsChecked=k!=null&&Object.Equals(k.GetValue("PauseClients"),1);
+                Func<string,bool,bool> choiceFor=(id,fallback)=>k==null||k.GetValue(id)==null?fallback:Object.Equals(k.GetValue(id),1);
+                auto.IsChecked=choiceFor("AutoUltimate",false);
+                wifiAuto=choiceFor("DetectOffline",false);
+                autoRecover=choiceFor("RecoverOffline",false);
+                quietNet.IsChecked=k!=null&&Object.Equals(k.GetValue("QuietNetwork"),1);
+                scanLease.IsChecked=k!=null&&Object.Equals(k.GetValue("ScanTrial"),1);
+                smartLimit.IsChecked=choiceFor("AutoLimit",true);
+                yieldApps.IsChecked=choiceFor("YieldApps",true);
+                allowSync.IsChecked=choiceFor("PauseClients",false);
             }
         }catch{}
 #endif
-        foreach(var box in new[]{quietNet,smartLimit,allowSync,yieldApps}){box.Checked+=(o,e)=>RememberOptions();box.Unchecked+=(o,e)=>RememberOptions();}
+        foreach(var box in new[]{quietNet,smartLimit,allowSync,yieldApps,scanLease}){box.Checked+=(o,e)=>RememberOptions();box.Unchecked+=(o,e)=>RememberOptions();}
         auto.Checked+=(o,e)=>RememberAuto();auto.Unchecked+=(o,e)=>RememberAuto();
     }
     static string Rank(List<Flow> flows,bool sent){
@@ -91,11 +95,13 @@ partial class Desktop {
         switch(msg[0]){
             case 'A':log.Authorized=true;guardState.Text=body;break;
             case 'T':if(!finishing)log.Mark(body);return;
-            case 'C':loadInfo.Text=body;notice.Text+="\n"+body;break;
+            case 'C':log.CpuChecked=body;loadInfo.Text=body;notice.Text+="\n"+body;break;
+            case 'H':log.Interruptions++;log.Source=body;break;
             case 'S':
                 log.Source=body;
                 break;
             case 'N':
+                if(body=="应用流量监测中")log.MeterReady=true;
                 guardState.Text=log.LastNet=body;
                 if(!finishing)Tell(body.Contains("无法")||session.Incomplete?"极限模式已开启，部分功能不可用":"极限游戏模式已开启，可以开始游戏了",
                     batchResult.Text+"\n"+body+"   ·   "+netGuard.Text,body.Contains("无法")||session.Incomplete);
@@ -125,6 +131,7 @@ partial class Desktop {
                 if(match!=null&&tick-match.Tick>Stopwatch.Frequency*2)match=null;
                 long span=0;foreach(int v in us)span+=v;
                 if(!log.Accept(match,tick,span))return;
+                log.TrackSlice(us,tick);
                 log.SceneTrace.Push(us,tick,log.During,false,parts[2],match);
                 if(!finishing&&trial==null)Adapt(log,us,tick,match);
                 if(trial!=null&&profile>0&&log.Practice&&tick>trialStart&&tick-(long)(us.Sum(v=>(long)v)*Stopwatch.Frequency/1e6)>=trialStart){
@@ -173,6 +180,10 @@ partial class Desktop {
         return result==0&&log.Authorized&&log.Stopped&&log.Seen&&!playing;
     }
     bool QuietMatch {get{return (extreme&&run!=null&&run.Quiet);}}
+    void RetryCapture(){
+        if(run==null||guard==null||!guard.Job.IsCompleted||!run.Warn||run.Authorized||ReadOnlyMode||closing||finishing||demo)return;
+        run.Warn=false;run.Stopped=false;run.Source="等待重新授权";StartGuard(run);
+    }
     async void StartGuard(PlayLog log){
 #if QA
         if(skipGuard){log.Warn=true;return;}
@@ -181,6 +192,7 @@ partial class Desktop {
             Array.IndexOf(GameQos.Allowed,Path.GetFileNameWithoutExtension(UploadLimit.Apps[limitApp.SelectedIndex])):-1;
         guard=new Guard{AllowYield=yieldApps.IsChecked==true,QuietNetwork=log.Quiet};
         guard.Begin(line=>{if(!W.Dispatcher.HasShutdownStarted)W.Dispatcher.BeginInvoke(new Action(()=>Receive(log,line)));},!log.Quiet&&smartLimit.IsChecked==true,log.Quiet?-1:force,true);
+        if(log.Live)guard.SetLive(true);
         int result=await guard.Job;
         if(run!=log||finishing||closing)return;
         // The helper may finish its game-exit grace period before the next UI poll.
@@ -192,7 +204,7 @@ partial class Desktop {
         Tell("基础性能设置仍生效",reason+"。应用流量、自动限速、处理器增强和自动测帧不可用。",true);
     }
     void SetBusy(bool active){
-        foreach(var control in new Control[]{record,networkOptimize,limitApp,limitButton,limitOnOptimize,quietNet,smartLimit,allowSync,yieldApps,compareButton,choice})
+        foreach(var control in new Control[]{record,networkOptimize,limitApp,limitButton,limitOnOptimize,quietNet,scanLease,smartLimit,allowSync,yieldApps,compareButton,choice})
             if(control!=null)control.IsEnabled=!active;
         if(active)record.Content="自动测帧";
         else record.Content=Label("perf","帧率采样","Ink");
@@ -215,7 +227,8 @@ partial class Desktop {
         recordPending=reviewing=netOnly=blockAuto=manualResume=false;
         ResetComparison();lastLinkEvidence="";extreme=true;wallpaperChecked=false;
         pressureOn=false;
-        var log=run=new PlayLog{Quiet=quietNet.IsChecked==true,Device=hw.Cpu+"  ·  "+hw.Gpu+"  ·  "+hw.Memory,Screen=hw.Video};
+        var log=run=new PlayLog{Quiet=quietNet.IsChecked==true||regionBusy||s!=null&&s.Tunnel,Device=hw.Cpu+"  ·  "+hw.Gpu+"  ·  "+hw.Memory,Screen=hw.Video};
+        log.UploadEnabled=!log.Quiet&&smartLimit.IsChecked==true;
         log.Before.AddRange(WindowData(30).AsEnumerable().Reverse().TakeWhile(x=>s!=null&&x.Link==s.Link).Reverse());
         bool playing=Sensors.Running(Sensors.Game);
         log.Seen=playing;
@@ -223,8 +236,12 @@ partial class Desktop {
         settings+="\n保留原有电源方案、无线策略、游戏优先级、时钟、PCIe、游戏模式与录制设置。";
         settings+="\n先采集本局基线，再按负载决定是否介入。";
         report=null;recent.Clear();EstimateUI();
+        if(s!=null&&s.Tunnel)settings+="\n检测到隧道出口，已禁用本次网络调优。请在游戏外断开 VPN。";
         if(log.Quiet)settings+="\n网络对照中，不探测公网、不调整无线策略或应用限速。";
-        else settings+="\n使用网络探测，保留现有无线配置。";
+        else{
+            settings+="\n开启网关与双公网对照。"+(smartLimit.IsChecked==true?"仅持续争抢上传并伴随外网波动时才限制已知下载器。":"自动限速已关闭。");
+            settings+=scanLease.IsChecked==true?"\n无线实验已启用，信号强且在游戏前台时尝试暂停后台扫描。":"\n保留无线扫描和驱动设置。";
+        }
         log.Log(settings);SetBusy(true);ProfileUI();PresentStudy(log.Trace,true);
 
         FocusDisplay(settings);
@@ -304,22 +321,32 @@ partial class Desktop {
                 string summary=run.Audit(englishUI,previousScene);
                 run.Log(summary);receiptReview=summary;AddReceipt(summary);receiptRevision++;
             }
+            if(run.Live&&!run.Practice&&!run.CarriedPauses.ContainsKey(run.SceneId)&&pauses.ActiveCount>0){
+                run.CarriedPauses[run.SceneId]=pauses.ActiveCount;
+                string paused="进入实战时沿用 "+pauses.ActiveCount+" 个已暂停的后台进程，不重复计为新增。";
+                run.Log(paused);AddReceipt(paused);
+            }
+            if(!run.Live&&run.CpuChecked=="")run.CpuRequested=false;
             if(guard!=null)guard.SetLive(run.Live);
             run.Log(run.Stage(false));pressureOn=false;
             if(guard!=null)guard.Pressure(false);
         }
+        bool inFront=run.Live&&s.Game&&YieldGroup.InFront();
+        run.Bursts.Tick(s,inFront&&!s.Tunnel&&!run.Quiet&&!ReadOnlyMode&&!demo);
+        string radioNote=gameRadio.Step(s,scanLease.IsChecked==true&&!s.Tunnel&&inFront&&!run.Quiet&&!ReadOnlyMode&&s.Target!=""&&Power.AC);
+        if(radioNote!=""){run.Log(radioNote);AddReceipt(radioNote);}
+        if(!s.Game&&relief.Count>0)ReleaseHelpers();
         if(s.Game){
             if(!run.Seen){run.Seen=true;checkNext=DateTime.UtcNow;}
             run.During.Add(s);
+            run.Checkpoint(previousScene!=run.SceneId);
             if(run.Quiet){
                 run.passive.Observe(s);
+            }else if(s.Tunnel||!inFront){
+                pressureOn=false;
+                if(guard!=null){guard.Pressure(false);guard.Calm(true);}
             }else if(run.Live)CheckPressure(s);
-            if(run.Live&&!manualResume&&!run.Warn&&s.Thermal!=1&&guard!=null&&run.Authorized&&trial==null&&s.Work!=null&&s.Work.Other[1]>=18&&
-                run.During.Count>=2&&Power.AC){
-                var last=run.During[run.During.Count-2];
-                if(last.Scene!=null&&s.Scene.Id==last.Scene.Id&&last.Work!=null&&last.Work.Other[1]>=18&&YieldGroup.InFront())
-                    guard.RequestYield();
-            }
+            ProtectFight(run,s,inFront);
             if(run.Live&&DateTime.UtcNow>=checkNext&&!inspecting&&!YieldGroup.InFront()){
                 checkNext=DateTime.UtcNow.AddSeconds(30);
                 AutoInspect(run,false);
@@ -349,8 +376,9 @@ partial class Desktop {
 #else
         if(guard!=null)guard.Calm(health.Calm);
 #endif
+        if(run.Bursts.Pressure(s)){health.Pressure=true;if(guard!=null)guard.Calm(false);}
         if(pressureOn!=health.Pressure){
-            pressureOn=health.Pressure;
+            pressureOn=health.Pressure;if(pressureOn)run.PressureSeen=true;
             if(guard!=null)guard.Pressure(pressureOn);
             if(pressureOn)run.Log(smartLimit.IsChecked==true?"网络异常伴随上传，开始核对下载器流量。":"网络异常伴随上传，自动限速已关闭。");
         }

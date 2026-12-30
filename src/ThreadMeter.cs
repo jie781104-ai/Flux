@@ -11,11 +11,25 @@ sealed class ThreadWindow {
     public long Start,End;
     public double Peak,Game,Faults;
     public double[] Other=new double[6];
+    public double SyncReadMB;
+    public List<HelperSample> Helpers;
+    internal static string Helper(string name){
+        switch(name.ToLowerInvariant()){
+#if QA
+            case "fluxwindowfixture.exe":return "FluxWindowFixture";
+#endif
+            case "steamwebhelper.exe":return "steamwebhelper";
+            case "epicwebhelper.exe":return "EpicWebHelper";
+            case "radeonsoftware.exe":return "RadeonSoftware";
+            case "nvidia app.exe":return "NVIDIA app";
+        }
+        return null;
+    }
 }
 sealed class ThreadMeter {
     [DllImport("ntdll.dll")] static extern int NtQuerySystemInformation(int kind,IntPtr buffer,int size,out int used);
     const int Header=256,ThreadSize=80;
-    struct Mark {public long Born,Cpu;}
+    struct Mark {public long Born,Cpu,Read;public bool Classified;public int Group;public string Helper;}
     sealed class State {
         public Dictionary<long,Mark> Threads=new Dictionary<long,Mark>(),Processes=new Dictionary<long,Mark>();
         public long Tick,Created,Pid,Cpu;
@@ -28,11 +42,11 @@ sealed class ThreadMeter {
     static int Category(string name){
         switch(name.ToLowerInvariant()){
             case "onedrive.exe":case "onedrive.sync.service.exe":case "phoneexperiencehost.exe":case "yourphone.exe":return 0;
-            case "steam.exe":case "steamwebhelper.exe":case "epicwebhelper.exe":case "epicgameslauncher.exe":return 1;
+            case "radeonsoftware.exe":case "nvidia app.exe":case "steam.exe":case "steamwebhelper.exe":case "epicwebhelper.exe":case "epicgameslauncher.exe":return 1;
             case "chrome.exe":case "msedge.exe":case "firefox.exe":case "brave.exe":return 2;
             case "chatgpt.exe":case "discord.exe":case "teams.exe":case "ms-teams.exe":case "wechat.exe":case "weixin.exe":return 3;
             case "wallpaper32.exe":case "wallpaper64.exe":case "webwallpaper32.exe":return 4;
-            case "flux.exe":case "presentmon.exe":case "presentmon-x64.exe":return 5;
+            case "flux.exe":case "presentmon-2.6.1-x64.exe":case "presentmon.exe":case "presentmon-x64.exe":return 5;
         }
         return -1;
     }
@@ -82,7 +96,7 @@ sealed class ThreadMeter {
             int jump=I(at),size=jump==0?used-at:jump,count=I(at+4);
             if(size<Header||size>used-at||count<0||count>(size-Header)/ThreadSize)throw new FormatException();
             long id=Q(at+80);
-            var proc=new Mark{Born=Q(at+32),Cpu=Q(at+40)+Q(at+48)};
+            var proc=new Mark{Born=Q(at+32),Cpu=Q(at+40)+Q(at+48),Read=Q(at+232)};
             Mark prev;
             if(id==pid){
                 next.Created=proc.Born;next.Pid=id;next.Cpu=proc.Cpu;
@@ -99,12 +113,31 @@ sealed class ThreadMeter {
                 }
             }else if(id>4){
                 next.Processes[id]=proc;
-                if(paired&&last.Processes.TryGetValue(id,out prev)&&prev.Born==proc.Born&&proc.Cpu>prev.Cpu){
-                    int len=BitConverter.ToUInt16(buffer,at+56);
-                    long pos=Q(at+64)-addr;
-                    if(len>0&&len<=256&&len%2==0&&pos>=at&&pos<=at+size-len){
-                        int group=Category(System.Text.Encoding.Unicode.GetString(buffer,(int)pos,len));
-                        if(group>=0)value.Other[group]+=(proc.Cpu-prev.Cpu)*scale;
+                if(paired&&last.Processes.TryGetValue(id,out prev)&&prev.Born==proc.Born&&(proc.Cpu>prev.Cpu||proc.Read-prev.Read>1048576)){
+                    if(prev.Classified){
+                        proc.Classified=true;proc.Group=prev.Group;proc.Helper=prev.Helper;
+                    }else{
+                        int len=BitConverter.ToUInt16(buffer,at+56);
+                        long pos=Q(at+64)-addr;
+                        if(len>0&&len<=256&&len%2==0&&pos>=at&&pos<=at+size-len){
+                            string name=System.Text.Encoding.Unicode.GetString(buffer,(int)pos,len);
+                            proc.Classified=true;proc.Group=Category(name);proc.Helper=ThreadWindow.Helper(name);
+                        }
+                    }
+                    if(proc.Classified){
+                        next.Processes[id]=proc;
+                        int group=proc.Group;
+                        if(proc.Helper!=null&&proc.Cpu>=prev.Cpu){
+                            double cpu=(proc.Cpu-prev.Cpu)*scale;
+                            double read=proc.Read>=prev.Read&&prev.Read>=0?(proc.Read-prev.Read)/(1048576.0*seconds):0;
+                            if(cpu>=12||read>=16){
+                                if(value.Helpers==null)value.Helpers=new List<HelperSample>();
+                                value.Helpers.Add(new HelperSample{Pid=(int)id,Name=proc.Helper,Created=proc.Born,Cpu=cpu,Read=read});
+                            }
+                        }
+                        if(group>=0&&proc.Cpu>=prev.Cpu)value.Other[group]+=(proc.Cpu-prev.Cpu)*scale;
+                        // Read transfer bytes describe IO traffic, not measured DRAM bandwidth.
+                        if(group==0&&proc.Read>prev.Read&&prev.Read>=0)value.SyncReadMB+=(proc.Read-prev.Read)/(1048576.0*seconds);
                     }
                 }
             }
@@ -122,8 +155,8 @@ sealed class ThreadMeter {
         var peak=new Summary(list.Select(x=>x.Peak));
         var fault=new Summary(list.Select(x=>x.Faults));
         int top=Enumerable.Range(0,6).OrderByDescending(i=>list.Average(x=>x.Other[i])).First();
-        var labels=en?new[]{"Sync / Phone","Launchers","Browsers","Chat","Wallpaper","Flux / PresentMon"}:
-            new[]{"同步与手机连接","游戏启动器","浏览器","沟通应用","动态壁纸","Flux 与 PresentMon"};
+        var labels=en?new[]{"Sync / Phone","Launchers / graphics apps","Browsers","Chat","Wallpaper","Flux / PresentMon"}:
+            new[]{"同步与手机连接","启动器和显卡应用","浏览器","沟通应用","动态壁纸","Flux 与 PresentMon"};
         double cpu=list.Average(x=>x.Other[top]);
         string extra=cpu<1?"":String.Format(en?" · Top tracked group {0} {1:0.0}% avg":" · 已识别后台最高组 {0} 平均 {1:0.0}%",labels[top],cpu);
         return String.Format(en?"{0} FPS · {1} samples · busiest game thread P95 {2:0}% (≥90% in {3:0}%) · game CPU {4:0.0} cores avg · hard faults P95 {5:0.0}/s":

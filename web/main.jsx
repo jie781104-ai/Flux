@@ -22,8 +22,8 @@ function toTheme(pref){return pref==='system'?(mode.matches?'dark':'light'):pref
 const navIcons=[House,Radio,ScanLine,ChartNoAxesCombined]
 const navZh=['概览','网络','体检','回放']
 const navEn=['Overview','Network','Checkup','Replay']
-const nameMapZh={wheel:'滚轮复测',wireless:'无线检测',focus:'游戏专注',device:'本机状态',settings:'设置',probe:'网络工具',ranking:'应用流量',about:'关于 Flux',trial:'校准与对比',background:'后台应用',plan:'优化预览',system:'系统与显示',capture:'帧率采样'}
-const nameMapEn={wheel:'Scroll Wheel Test',wireless:'Wi-Fi Check',focus:'Game Focus',device:'Hardware Status',settings:'Settings',probe:'Network Tools',ranking:'App Traffic',about:'About Flux',trial:'Calibration & A/B',background:'Background Apps',plan:'Optimization Plan',system:'System & Display',capture:'FPS Capture'}
+const nameMapZh={region:'切换地区 · VPN',wheel:'滚轮复测',wireless:'无线检测',focus:'游戏专注',device:'本机状态',settings:'设置',probe:'网络工具',ranking:'应用流量',about:'关于 Flux',trial:'校准与对比',background:'后台应用',plan:'优化预览',system:'系统与显示',capture:'帧率采样'}
+const nameMapEn={region:'VPN · Region',wheel:'Scroll Wheel Test',wireless:'Wi-Fi Check',focus:'Game Focus',device:'Hardware Status',settings:'Settings',probe:'Network Tools',ranking:'App Traffic',about:'About Flux',trial:'Calibration & A/B',background:'Background Apps',plan:'Optimization Plan',system:'System & Display',capture:'FPS Capture'}
 const choiceItems=names=>names.map((label,i)=>({value:String(i),label}))
 function Segment({labels,index,onChange,name}){
  return <SegmentedControl items={choiceItems(labels)} value={String(index)} onValueChange={s=>onChange(Number(s))} aria-label={name}/>
@@ -161,6 +161,23 @@ function HomeHead({d,open,ask,lang}){
  <Device d={d} open={open} en={en}/>
  </>
 }
+function RegionPanel({d,en}){
+ const v=d.vpn||{}, locked=d.game||d.active||d.readOnly
+ const names=en?['US','Canada','UK','Hong Kong','France','Germany','Netherlands','Switzerland','Norway','Romania']:['美国','加拿大','英国','中国香港','法国','德国','荷兰','瑞士','挪威','罗马尼亚']
+ const status={client:en?'Continue in the official client':'请在官方客户端完成选择',on:en?'Connected · disconnect before changing regions':'已连接 · 更换地区前先断开',off:en?'Disconnected':'未连接',unknown:en?'Open Windscribe and sign in first':'请先打开 Windscribe 并登录',pending:en?'Waiting for verification · refresh status':'状态待确认，请刷新',failed:en?'Check client, account or official download':'未完成，请核对客户端、账号或官网下载'}
+ const cmd=(i,text,disabled=false,primary=false)=><Cmd key={i} d={d} id={'vpn:'+i} primary={primary} disabled={locked||v.busy||disabled}>{text}</Cmd>
+ return <>
+  <p>{locked?(en?'Unavailable during a game or Focus, or in preview.':'游戏、专注期间或只读预览下不可切换。'):(en?'For browsing only. Changes the public exit, not account region. Disconnect before gaming.':'仅用于日常上网，改变出口 IP，不改变账号所属地区。请在开游戏前断开。')}</p>
+  <div className="regionStatus" role="status">{v.busy?(en?'Working…':'处理中…'):v.country?(en?'Detected exit · ':'检测到出口 · ')+v.country:status[v.status]||(en?'Choose a provider':'选择服务商')}</div>
+  <Line title="hide.me" detail={en?'Free without registration. Choose a free location in the official app.':'免注册免费方案。在官方客户端选择免费地区，无需填写节点。'}>{cmd(20,v.hide?(en?'Open':'打开'):(en?'Install':'安装'),false,true)}</Line>
+  <Line title="Windscribe" detail={en?'Sign in once in the official app. Free quota and availability apply.':'首次在官方客户端登录后可在这里选地区。免费额度与地区以服务商为准。'}>{cmd(21,v.wind?(en?'Open':'打开'):(en?'Install':'安装'))}</Line>
+  {v.cli&&<><div className="actions">{cmd(-1,en?'Refresh status':'刷新状态')}{cmd(-2,en?'Disconnect':'断开连接')}</div>
+   <div className="regionGrid">{names.map((name,i)=>cmd(i,name,v.status==='on'))}</div></>}
+  <Line title={en?'Check exit':'检查出口地区'} detail={en?'Sends a request to Cloudflare. Only the region code is shown.':'点击后访问 Cloudflare，仅显示地区代码，不保存公网 IP。'}>{cmd(24,en?'Check':'检查')}</Line>
+  <div className="actions">{cmd(22,'Windows VPN')}{v.wire&&cmd(23,'WireGuard')}{cmd(25,en?'hide.me site':'hide.me 官网')}{cmd(26,en?'Windscribe site':'Windscribe 官网')}</div>
+  <p>{en?'Install downloads a verified third-party installer. VPN providers handle routed traffic. Flux never imports keys or auto-connects.':'安装将下载经校验的第三方客户端，需确认系统安装提示。VPN 流量由所选服务商处理，Flux 不读取密钥，不自动连接。'}</p>
+ </>
+}
 function NetworkHead({d,open,ask,lang}){
  const en=lang==='en'
  return <>
@@ -171,6 +188,7 @@ function NetworkHead({d,open,ask,lang}){
      <div className="actions">
        {d.netOnly?<Cmd d={d} id="restore" primary size="lg">{en?'End & Restore':'结束并恢复'}</Cmd>:<Button variant="filled" size="lg" icon={<Zap/>} onClick={()=>ask('network')} disabled={d.disabled.includes('network')}>{en?'Optimize Network':'优化网络'}</Button>}
        <Button size="lg" icon={<SlidersHorizontal/>} onClick={e=>open('probe',e)}>{en?'Network Tools':'网络工具'}</Button>
+       <Button size="lg" onClick={e=>open('region',e)}>{en?'VPN · Region':'VPN 改地区'}</Button>
        <Cmd size="lg" d={d} id="dns" loading={d.disabled.includes('dns')}>{en?'DNS Test':'DNS 测速'}</Cmd>
      </div>
    </section><AirCard d={d} en={en} open={open}/></div>
@@ -179,6 +197,7 @@ function NetworkHead({d,open,ask,lang}){
 function NetworkDetails({d,open,lang}){
  const en=lang==='en'
  return <>
+   {(d.options.quietNet.value||!d.options.limit.value)&&<div className="panel"><Line title={en?'Upload protection is off':'对局上传保护未启用'} detail={en?'Turn off comparison and enable gateway and public probes. Limits eligible uploaders only under congestion.':'关闭网络对照，开启网关和双公网探测。仅在拥塞时限制符合条件的后台上传。'}><Cmd d={d} disabled={d.active||d.game||d.readOnly} id="protection">{en?'Enable':'一键启用'}</Cmd></Line></div>}
    <div className="panel"><Line title={en?'Public Probe Target':'公网探测节点'} detail={en?'ICMP RTT reflects round-trip latency to the selected probe target; check in-game stats for actual game server ping.':'ICMP 延迟仅反映到探测节点的往返时间，游戏内 Ping 请以游戏统计为准。'}>
    <Select aria-label={en?'Public Node':'公网节点'} items={choiceItems(d.targets)} value={String(d.node)} disabled={d.nodeLocked} onValueChange={v=>send('node:'+v)}/></Line>
    {d.ping&&<Line title={d.link} detail={d.metrics+'\n'+d.advice}/>}
@@ -299,11 +318,13 @@ function Panel({id,d,open,ask,pref,change,lang,changeLang,commit,tone,selectTone
   <small>{en?'Local activity only. Measurements are not proof of a performance gain.':'仅在本机展示。采样值不代表已获得性能提升。'}</small>
  </section>
  if(id==='focus')return <>
+  {d.extreme&&<Line title={d.recordState} detail={d.saveError?(en?'Checkpoint failed. Check disk space.':'本机快照写入失败，请检查存储空间。'):(en?'Local summary every 20s during gameplay.':'游戏期间每 20 秒保存一次本机摘要。')}>{d.canRetry&&<Cmd id="retryCapture" d={d}>{en?'Retry':'重新授权'}</Cmd>}</Line>}
   <FocusAction d={d} commit={commit} en={en}/>
   {d.decision?.lines?.length>0&&<Line title={en?'Optimization details':'优化明细'} detail={d.decision.state}><Button onClick={e=>open('receipt',e)}>{en?'View all':'查看全部'}</Button></Line>}
   {o('auto',en?'Auto-Start on Game Launch':'游戏启动时自动开启',en?'Activates while Flux is running; auto-restores after game exit.':'Flux 运行时生效，退出游戏后自动恢复。')}
-  {o('yield',en?'Background CPU Yield':'后台让出处理器',en?'Lowers CPU priority of busy launcher helper processes during gameplay.':'降低高占用启动器辅助进程的优先级。')}
-  {o('quietNet',en?'Network comparison':'网络对照模式',en?'Default for new users. Keep frame optimization without active probes, app traffic monitoring, Wi-Fi changes or upload limits. Check disconnections in the local report.':'新用户默认开启。保留帧率优化，暂停主动探测、应用流量监测、无线调整和限速。断开记录只在本机查看。')}
+  {o('yield',en?'Background CPU Yield':'后台让出处理器',en?'Lowers priority for busy, hidden launcher and graphics control apps while the game is in front.':'在游戏前台临时降低持续争用资源的隐藏启动器与显卡控制面板优先级。')}
+  {o('quietNet',en?'Network comparison':'网络对照模式',en?'Turn on to stop active probes, traffic monitoring, Wi-Fi adjustments and upload limits.':'关闭时检测网关及双公网。打开此项可停用主动探测、无线调整和上传限速。')}
+  {!d.options.quietNet.value&&o('scanLease',en?'Wi-Fi scan experiment':'无线扫描实验',en?'Off by default. Pause background Wi-Fi scans on strong links while playing. Roaming can be delayed.':'默认关闭。游戏前台且信号强时暂停后台扫描，可能延迟漫游。')}
   {!d.options.quietNet.value&&o('limit',en?'Smart Upload Guard':'智能上传保护',en?'Only caps known uploaders during correlated congestion. Requires UAC.':'仅在上传与双节点异常重合时限制持续抢上传的已知下载器，需管理员权限。')}
   {o('sync',en?'Pause Sync Clients in Match':'对局中暂停同步',en?'Suspends windowless OneDrive & Phone Link during match; resumes on exit.':'仅暂停无窗口的 OneDrive 与手机连接，退游恢复。')}
   <h4>{en?'Light Focus':'轻量专注'}</h4>
@@ -317,8 +338,11 @@ function Panel({id,d,open,ask,pref,change,lang,changeLang,commit,tone,selectTone
   <Line title={(en?'Physical RAM · ':'物理内存 · ')+d.ram} detail={(en?'Available ':'可用 ')+fmt(d.stats.Free,1)+(en?' GB　·　Used ':' GB　·　占用 ')+fmt(d.stats.Mem)+'%'} icon={MemoryStick}><Button onClick={()=>ask('memory')}>{en?'Purge RAM':'整理内存'}</Button></Line>
   <Line title={en?'System Timer':'系统时钟'} detail={d.timer+' ms'} icon={Timer}/>
   <div className="actions"><Cmd d={d} id="gpu">{en?'Graphics Settings':'图形设置'}</Cmd><Cmd d={d} id="display">{en?'Advanced Display':'高级显示'}</Cmd></div></>
+ if(id==='region')return <RegionPanel d={d} en={en}/>
  if(id==='wireless')return <Diagnostics d={d} en={en}/>
  if(id==='settings')return <>
+  <Line title={en?'Open in tray at sign-in':'登录 Windows 时启动'} detail={d.installed?(en?'For Flux only. Turn on Auto-Start in Focus to capture matches.':'仅启动 Flux。要自动测帧，还需在专注里打开游戏启动时自动开启。'):(en?'Available after installing Flux.':'安装版可用。')}><Cmd d={d} id={'startup:'+(d.launch?0:1)} disabled={!d.installed||d.readOnly}>{d.launch?(en?'Turn off':'关闭'):(en?'Turn on':'开启')}</Cmd></Line>
+  <Line title={en?'Close to tray':'关闭窗口后保留托盘'} detail={en?'Double-click the tray icon to return. Quitting ends capture.':'双击托盘图标可重新打开。完全退出将停止录制并结束专注。'}><Cmd d={d} id="quit">{en?'Quit Flux':'退出 Flux'}</Cmd></Line>
   <Line title={en?'Scroll Wheel Test':'滚轮复测'} detail={en?'Check for unintended direction changes.':'检查切枪时可能出现的滚轮反向信号。'}><Button onClick={e=>open('wheel',e)}>{en?'Test':'测试'}</Button></Line>
   <Palette tone={tone} select={selectTone} en={en}/>
   <Line title={en?'Glass contours':'背景流线'}><Switch aria-label={en?'Glass contours':'背景流线'} checked={lines} onCheckedChange={toggleLines}/></Line>
@@ -326,11 +350,12 @@ function Panel({id,d,open,ask,pref,change,lang,changeLang,commit,tone,selectTone
   <Line title={en?'Appearance':'外观'}><Segment labels={en?['System','Light','Dark']:['跟随系统','浅色','深色']} index={['system','light','dark'].indexOf(pref)} onChange={i=>change(['system','light','dark'][i])} name={en?'Appearance':'外观'}/></Line>
   <Line title={en?'Full Screen':'全屏显示'} detail={en?'Press F11 to toggle, Esc to exit':'F11 切换，Esc 退出'}><Switch aria-label={en?'Full Screen':'全屏显示'} checked={d.fullscreen} onCheckedChange={()=>send('full')}/></Line>
   <Line title={en?'Privileges':'权限'} detail={d.admin?(en?'Running as Administrator':'以管理员身份运行'):(en?'Running as standard user.':'当前以普通用户身份运行。')}>{!d.admin&&<Cmd d={d} id="admin">{en?'Relaunch as Admin':'管理员重启'}</Cmd>}</Line>
+  <Line title={en?'Memory copy speed':'内存复制实测'} detail={(d.memoryScore?d.memoryScore+' GB/s · ':'')+(en?'Five runs, median. AC power and idle desktop required.':'插电且游戏关闭时可测，取 5 轮中位数。')}><Cmd d={d} id="memorytest" disabled={d.active||d.game||!d.ac||d.readOnly||d.memoryRunning||d.recording||d.testing} loading={d.memoryRunning}>{en?'Measure':'测量'}</Cmd></Line>
   <Line title={en?'Software Update':'检查更新'} detail={d.repo?d.update:(en?'Local preview · public releases pending':'本地体验版 · 暂未连接公开发布渠道')}><Cmd d={d} id="update" loading={d.updating}>{d.newVersion?(en?'Update now':'立即更新'):(en?'Check':'检查更新')}</Cmd></Line>
   {d.sharing?.endpoint&&!d.sharing.undecided&&<Line title={en?'Automatic match feedback':'赛后自动反馈'} detail={d.sharing.automatic?(en?'On · Turn off to cancel pending summaries.':'已开启 · 关闭后取消待发送的摘要。'):(en?'Off · Stays off until you choose to re-enable.':'已关闭 · 开启极限模式也不会重新打开。')}><Switch aria-label={en?'Automatic match feedback':'赛后自动反馈'} checked={d.sharing.automatic} disabled={d.readOnly} onCheckedChange={v=>{if(!v)send('share:{"action":"disable"}');else ask('enableFeedback')}}/></Line>}
   <FeedbackBox d={d} en={en} send={send}/>
   <Line title={en?'Restore Snapshot':'恢复快照'} detail={d.pending?(en?'Pending temporary settings detected.':'检测到待恢复的设置。'):d.active?(en?'End active session and revert temporary tweaks.':'结束当前会话并还原临时设置。'):(en?'No pending temporary changes.':'当前没有待恢复的更改。')}><Cmd d={d} id="restore" disabled={!d.active&&!d.pending}>{en?'Restore Now':'立即恢复'}</Cmd></Line>
-  <p>Flux Liquid {d.version||'10.2.0'}　·　Windows x64　·　Glisse</p></>
+  <p>Flux Liquid {d.version||'11.0.0'}　·　Windows x64　·　Glisse</p></>
  if(id==='ranking')return <><Line title={en?'Live Upload':'实时上传'} detail={d.topUp||(en?'Start Extreme Mode to inspect app flows.':'等待极限模式开始采样。')}/><Line title={en?'Live Download':'实时下载'} detail={d.topDown||(en?'Start Extreme Mode to inspect app flows.':'等待极限模式开始采样。')}/><p>{d.guard} {d.policy}</p><Line title={en?'NIC Download':'网卡下载'} detail={d.down}/><Line title={en?'NIC Upload':'网卡上传'} detail={d.up}/></>
  if(id==='probe')return <Probe d={d} en={en}/>
  if(id==='trial')return <>

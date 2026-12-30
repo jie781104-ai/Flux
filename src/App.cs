@@ -22,6 +22,8 @@ partial class Desktop {
     FrameReport report;
     DispatcherTimer timer;
     Forms.NotifyIcon tray;
+    internal bool realExit;
+    void Quit(){realExit=true;W.Close();}
     void Start(){
         timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};
         timer.Tick+=(o,e)=>Poll();
@@ -41,12 +43,18 @@ partial class Desktop {
             catch(Exception ex){Note(ex.Message);}
         };
         W.Closing+=(o,e)=>{
+#if !QA
+            if(!realExit&&!ReadOnlyMode&&!demo&&!installBusy&&loadedUI&&W.IsVisible&&W.WindowState!=WindowState.Minimized){
+                e.Cancel=true;
+                W.Dispatcher.BeginInvoke(new Action(()=>{if(!closing)W.WindowState=WindowState.Minimized;}));return;
+            }
+#endif
             if(run!=null||finishing){
                 e.Cancel=true;exitSoon=true;
                 if(!finishing)Restore();
                 return;
             }
-            closing=true;timer.Stop();pauses.Release();
+            closing=true;timer.Stop();ReleaseHelpers();gameRadio.Dispose();pauses.Release();
             if(session.Active)Restore();else EndLimit();
             if(capture!=null)capture.Stop();
             if(tray!=null){tray.Visible=false;tray.Dispose();}
@@ -59,7 +67,7 @@ partial class Desktop {
                         tray.DoubleClick+=(s,a)=>ShowWindow();
                         var menu=new Forms.ContextMenuStrip();
                         menu.Items.Add("打开 Flux",null,(s,a)=>ShowWindow());
-                        menu.Items.Add("结束专注并退出",null,(s,a)=>W.Close());tray.ContextMenuStrip=menu;
+                        menu.Items.Add("结束专注并退出",null,(s,a)=>Quit());tray.ContextMenuStrip=menu;
                     }
                     tray.Visible=true;W.Hide();
                 }catch{W.Show();}
@@ -198,6 +206,13 @@ partial class Desktop {
         if(finishing)return;
         if(trial!=null)CancelTrial("已结束专注，本轮未完成。");
         var log=run;var worker=guard;
+        ReleaseHelpers();
+        bool releaseRadio=gameRadio.Active;
+        gameRadio.Step(null,false);
+        if(releaseRadio&&log!=null){
+            string msg=gameRadio.Released?"已释放临时无线保护。":"请核对无线保护释放状态。";
+            log.Log(msg);AddReceipt(msg);
+        }
         Task<string> wifiEvents=null;
         if(log!=null&&log.Quiet&&log.Seen&&log.During.Any(x=>x.Wifi)){
             DateTime begin=log.During[0].Time,until=DateTime.Now;
@@ -258,13 +273,13 @@ partial class Desktop {
         string summary=log.Frames.SummaryText();
         if(log.Seen){
             try{
-                reportPath=log.Save(recovery);
+                reportPath=log.Save(recovery);log.CompleteJournal();
                 reports.Content="本局报告";
                 gameReady.Text="报告已保存   ·   "+log.Delta();
             }catch(Exception ex){caution=true;gameReady.Text="报告写入失败   "+ex.Message;}
         }else gameReady.Text="已结束等待   ·   未检测到游戏";
         netResult.Text=log.Network();
-        lastLinkEvidence=log.Seen?log.Audit(englishUI)+"\n"+log.PacketSummary(englishUI)+"\n"+PressureReport.Describe(log,englishUI)+"\n"+netResult.Text:"";
+        lastLinkEvidence=log.Seen?log.RecoverySummary(englishUI)+"\n"+log.Audit(englishUI)+"\n"+log.PacketSummary(englishUI)+"\n"+PressureReport.Describe(log,englishUI)+"\n"+netResult.Text:"";
         guardState.Text=log.Stopped?"本次应用监测已停止。":recovery;
         topUp.Text=topDown.Text="监测已结束";
         loadInfo.Text="";activity.Text=log.Seen?summary:"没有进行中的游戏";
@@ -286,7 +301,7 @@ partial class Desktop {
         if(!Confirm(englishUI?"Relaunch Flux as Administrator? Active in-memory charts and temporary comparisons will reset.":"仅在帧率采样或电源设置遇到权限限制时使用。重启应用会清空本次内存中的曲线、比较数据与选项。继续吗？"))return;
         try{
             using(var p=Process.Start(new ProcessStartInfo(Assembly.GetExecutingAssembly().Location,"--elevated"){UseShellExecute=true,Verb="runas"})){
-                if(p!=null)W.Close();
+                if(p!=null)Quit();
             }
         }catch{Note(englishUI?"UAC declined; continuing as standard user.":"未获得管理员权限，继续以普通用户运行。");}
     }
@@ -348,6 +363,7 @@ static class Program {
         handshake=null;
     }
     [STAThread] public static int Main(string[] args) {
+        if(args.Length==1&&args[0]=="--private-memory-test")return MemoryTrial.Measure();
         if(args.Length>0&&args[0]=="--guard")return Guard.Serve(args);
         if(args.Length>0&&args[0]=="--frames")return Capture.Serve(args);
         if(args.Length>0&&args[0]=="--limit")return UploadLimit.Serve(args);
@@ -368,6 +384,7 @@ static class Program {
                 }
                 var app=new Application();
                 var desktop=new Desktop(false);
+                app.SessionEnding+=(s,e)=>desktop.realExit=true;
                 if(args.Contains("--tray")){
                     // WPF rejects a first non-activating Show on a maximized window.
                     // Let Loaded initialize the monitor, then use the usual tray path.

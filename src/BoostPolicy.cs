@@ -124,7 +124,8 @@ sealed class GameQos {
             q.Enqueue(row==null?0:row.Up);
             if(q.Count>4)q.Dequeue();
             // Volume alone is not congestion. Never start a policy process solely for a busy download.
-            if(loss&&q.Count==4&&q.Count(v=>v>.2)>=2&&q.Average()>=.75&&q.Average()>high){
+            // Ignore stale upload history when the uploader has already gone idle.
+            if(loss&&row!=null&&row.Up>.2&&q.Count==4&&q.Count(v=>v>.2)>=2&&q.Average()>=.75&&q.Average()>high){
                 match=i;high=q.Average();demand[name]=high;
             }
         }

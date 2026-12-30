@@ -730,3 +730,5 @@ body:has(.fastPanel[open]) .water{pointer-events:none}
 .wheelSteps i{height:10px;border-radius:50%;background:currentColor;opacity:.14}
 .wheelSteps [data-step=done]{opacity:1}
 .wheelSteps [data-step=reverse]{opacity:1;background:#e57218;border-radius:3px}
+.regionGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(108px,1fr));gap:8px;margin:14px 0}
+.regionStatus{font-weight:600;line-height:1.45;padding:13px 16px;margin:8px 0;border-radius:16px;background:color-mix(in srgb,currentColor 6%,transparent)}

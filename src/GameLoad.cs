@@ -69,7 +69,7 @@ sealed class YieldGroup {
     [DllImport("user32.dll")]static extern uint GetWindowThreadProcessId(IntPtr h,out int pid);
     public static bool InFront(){
         int id;GetWindowThreadProcessId(GetForegroundWindow(),out id);
-        try{using(var p=Process.GetProcessById(id))return p.ProcessName.Equals(Sensors.Game,StringComparison.OrdinalIgnoreCase);}catch{return false;}
+        try{return id>0&&ProcessLabel.IsGame(id);}catch{return false;}
     }
     static bool Allowed(Process p){
         var path=p.MainModule.FileName;

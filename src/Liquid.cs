@@ -22,20 +22,24 @@ partial class Desktop {
     List<Finding> detected=new List<Finding>();
     List<object> checks=new List<object>();
     readonly JavaScriptSerializer serializer=new JavaScriptSerializer();
-    readonly string[] optionNames={"auto","yield","limit","sync","fast","wifi","game","dvr","both","extra","quietNet"};
-    CheckBox[] Options {get{return new[]{auto,yieldApps,smartLimit,allowSync,fast,wireless,gaming,dvr,limitOnOptimize,extra,quietNet};}}
+    readonly string[] optionNames={"auto","yield","limit","sync","fast","wifi","game","dvr","both","extra","quietNet","scanLease"};
+    CheckBox[] Options {get{return new[]{auto,yieldApps,smartLimit,allowSync,fast,wireless,gaming,dvr,limitOnOptimize,extra,quietNet,scanLease};}}
     // Hidden WebView only. Always resume on restore, including if hide/show raced suspension.
     async void SyncRenderer(){
         if(!loadedUI||closing||browser==null)return;
         try{
             var view=browser.CoreWebView2;
             if(view==null)return;
+            try{
+                view.MemoryUsageTargetLevel=(!W.IsActive||!W.IsVisible)?
+                    CoreWebView2MemoryUsageTargetLevel.Low:CoreWebView2MemoryUsageTargetLevel.Normal;
+            }catch(NotImplementedException){}catch(System.Runtime.InteropServices.COMException){}
             if(!W.IsVisible)await view.TrySuspendAsync();
             if(!closing&&W.IsVisible&&view.IsSuspended)view.Resume();
         }catch(InvalidOperationException){}catch(System.Runtime.InteropServices.COMException){}
     }
     void AttachLiquid(){
-        W.Title="Flux  ·  "+(ReadOnlyMode?"只读预览":"游戏性能中心");
+        W.Title="Flux 11.0  ·  "+(ReadOnlyMode?"只读预览":"游戏性能中心");
         W.MinWidth=Math.Min(W.MinWidth,740);
         W.MinHeight=Math.Min(W.MinHeight,540);
         if(!ReadOnlyMode)W.WindowState=WindowState.Maximized;
@@ -43,7 +47,7 @@ partial class Desktop {
         W.Content=browser;
         W.Closed+=(o,e)=>{loadedUI=false;if(browser!=null)browser.Dispose();};
         W.IsVisibleChanged+=(o,e)=>{if(loadedUI&&!closing)W.Dispatcher.BeginInvoke(new Action(SyncRenderer));};
-        W.Deactivated+=(o,e)=>{if(loadedUI&&!closing)Publish();};
+        W.Deactivated+=(o,e)=>{SyncRenderer();if(loadedUI&&!closing)Publish();};
         W.Activated+=(o,e)=>{SyncRenderer();YieldToMatch(false);if(loadedUI){Refresh();Publish();}};
         W.Loaded+=async (o,e)=>{
             try {
@@ -118,7 +122,7 @@ partial class Desktop {
         if(p.Length>1&&!Int32.TryParse(p[1],out i))return;
         switch(p[0]){
             case "page":if(i>=0&&i<4)Switch(i);return;
-            case "lang":englishUI=(i==1);W.Title="Flux  ·  "+(ReadOnlyMode?(englishUI?"Read-Only Preview":"只读预览"):(englishUI?"Game Performance Center":"游戏性能中心"));return;
+            case "lang":englishUI=(i==1);W.Title="Flux 11.0  ·  "+(ReadOnlyMode?(englishUI?"Read-Only Preview":"只读预览"):(englishUI?"Game Performance Center":"游戏性能中心"));return;
             case "theme":if(dark!=(i==1)){Colors(i==1);browser.DefaultBackgroundColor=i==1?System.Drawing.Color.FromArgb(23,24,27):System.Drawing.Color.FromArgb(245,246,248);}return;
             case "full":FullScreen();return;
             case "escape":if(fullscreen)FullScreen();return;
@@ -171,6 +175,14 @@ partial class Desktop {
             case "restore":if(session.Active||Session.Pending)Restore();break;
             case "record":Click(record);break;
             case "report":Click(reports);break;
+            case "vpn":RegionCommand(i);break;
+            case "protection":
+                if(session.Active||demo||Sensors.Running(Sensors.Game))break;
+                quietNet.IsChecked=false;smartLimit.IsChecked=true;RememberOptions();break;
+            case "quit":Quit();break;
+            case "startup":SetLaunch(i==1);break;
+            case "retryCapture":RetryCapture();break;
+            case "memorytest":MeasureMemory();break;
             case "memory":Click(purgeBtn);break;
             case "network":Click(networkOptimize);break;
             case "dns":if(QuietMatch)Note(englishUI?"DNS testing is paused during network comparison.":"网络对照中，暂停 DNS 测速。");else Click(dnsButton);break;
@@ -223,7 +235,9 @@ partial class Desktop {
                 disabled=buttons.Where(k=>!k.Value.IsEnabled).Select(k=>k.Key).ToArray(),
                 labels=buttons.Where(k=>k.Value.Content is string).ToDictionary(k=>k.Key,k=>k.Value.Content as string),
                 status=status.Text,noticeId,caution=noticeCaution,banner=banner.Visibility==Visibility.Visible?bannerTitle.Text:"",body=bannerBody.Text,
-                model=hw.Model,cpu=cpuText.Text,gpu=gpuText.Text,ram=hw.Memory,display=hw.Video,driver=hw.Driver,update=updateTag.Text,newVersion=offer==null?"":offer.version,updating=installBusy,
+                vpn=RegionView(),installed=SignedUpdate.Installed(),launch=LaunchAtLogin(),
+                recordState=run==null?"":run.CaptureState(englishUI),saveError=run!=null&&run.SaveFailed,canRetry=run!=null&&run.Warn&&!run.Authorized&&guard!=null&&guard.Job.IsCompleted,
+                memoryRunning,memoryScore,model=hw.Model,cpu=cpuText.Text,gpu=gpuText.Text,ram=hw.Memory,display=hw.Video,driver=hw.Driver,update=updateTag.Text,newVersion=offer==null?"":offer.version,updating=installBusy,
                 wifi=last.Wifi,adapter=last.Adapter,signal=last.Signal,core=cores.Values,coreStatus=coreStatus.Text,heat=heatStatus.Text,
                 gpuPower=board.Watt,gpuTemp=board.Temp,gpuClock=board.Clock,vram=board.Used,cap=board.Cap,maxW=board.Max,timer=resolutionMs,
                 activity=activity.Text,load=loadInfo.Text,ready=gameReady.Text,sessionInfo=notice.Text,

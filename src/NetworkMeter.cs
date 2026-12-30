@@ -93,16 +93,13 @@ sealed class NetworkMeter:IDisposable {
         double sec;
         lock(gate){raw=bytes;bytes=new Dictionary<int,Flow>();sec=Math.Max(.1,interval.Elapsed.TotalSeconds);interval.Restart();}
         var apps=new Dictionary<string,Flow>(StringComparer.OrdinalIgnoreCase);
-        using(var me=Process.GetCurrentProcess())
-        foreach(var item in raw)try{
-            using(var p=Process.GetProcessById(item.Key)){
-                if(p.SessionId!=me.SessionId||p.HasExited)continue;
-                var key=p.ProcessName;
-                Flow app;if(!apps.TryGetValue(key,out app))apps[key]=app=new Flow{App=key};
-                app.Sent+=item.Value.Sent;app.Received+=item.Value.Received;
-                app.Up=8e-6*app.Sent/sec;app.Down=8e-6*app.Received/sec;
-            }
-        }catch{}
+        foreach(var item in raw){
+            string key=ProcessLabel.Active(item.Key);
+            if(String.IsNullOrEmpty(key))continue;
+            Flow app;if(!apps.TryGetValue(key,out app))apps[key]=app=new Flow{App=key};
+            app.Sent+=item.Value.Sent;app.Received+=item.Value.Received;
+            app.Up=8e-6*app.Sent/sec;app.Down=8e-6*app.Received/sec;
+        }
         return apps.Values.OrderByDescending(x=>x.Up+x.Down).ToList();
     }
     public void Dispose(){

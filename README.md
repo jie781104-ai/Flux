@@ -1,10 +1,22 @@
-# Flux 10.2.0 · Windows x64
+# Flux 11.0.0 · Windows x64
 
 把帧率、电脑负载和网络延迟放在同一条时间线上。对局卡顿时，可以逐秒对照电脑和网络发生了什么。
 
 [下载 Windows 版 / Download](https://github.com/jie781104-ai/Flux/releases/latest/download/Flux-Setup.exe) · [官网 / Website](https://jie781104-ai.github.io/Flux/) · [反馈 / Issues](https://github.com/jie781104-ai/Flux/issues/new/choose) · [SHA-256](https://github.com/jie781104-ai/Flux/releases/latest/download/SHA256SUMS.txt)
 
 ![Flux in light mode](docs/media/zh-sun.jpg)
+
+## Flux 11 · 对局记录、后台争用和网络保护
+
+**先用起来**　打开闪电，在「游戏启动时自动开启」中选择反馈偏好。需要录帧时请允许本次 Windows 授权。关闭主窗口会保留托盘监测。需要开机驻留，可在安装版设置中开启「登录 Windows 时启动」。想完全退出，在托盘或设置中选择退出。
+
+**看记录**　在专注页确认「录制中」及帧数，授权失败可重新授权。前台地图内长时间收不到呈现事件会尝试重新启动采集器。游戏运行时每 20 秒写入一次本机摘要，异常中断后从「回放 → 对局报告」读取最近一份。崩溃前的最后一段可能缺失。摘要保存在 %LocalAppData%\FluxDesktop\Reports\Checkpoints。不同实战场景分开列出平均 FPS、最慢 1% 帧的耗时均值所对应的 FPS、超过 16.67 ms 的帧数。未自动判定排位、团战或技能施放。
+
+**减少后台争用**　交流供电且游戏在前台时，按游戏线程负载、低帧、内存压力和回合统计，核对已知启动器、显卡控制程序的隐藏辅助进程。连续样本确认同一进程在争用时才临时让出 CPU，切出或退游后恢复。同步客户端暂停需单独选择，不改变开机项。没有基于掉帧的自动回滚。
+
+**瞬移和上传保护**　打开「网络」查看上传保护状态。旧版如果保留了对照模式，可以点「一键启用」恢复探测和上传保护。前台对局期间，在原采样之间增加短间隔网关和双公网对照。只有持续上传伴随双公网异常且网关稳定时，才将风险信号交给下载器流量检查。短探测不纳入游戏丢包率。无线扫描实验默认关闭。路由器干扰、运营商线路和服务器纠正仍可能造成瞬移。
+
+**VPN 改地区**　在「网络 → VPN 改地区」使用，游戏和专注期间禁用。点击安装时下载并按固定 SHA-256 核验 [hide.me](https://hide.me/en/free-vpn) 或 [Windscribe](https://windscribe.com/features/use-for-free) 官方安装包，不附带驱动和共享账号。前者在官方客户端选免费地区。后者需先登录，支持官方 CLI 时可在 Flux 中选地区和断开。免费额度和节点以服务商为准。点击「检查出口地区」会请求 Cloudflare，Flux 仅显示地区代码。VPN 服务商会处理隧道流量。游戏前请在相应客户端确认断开，Flux 不会强制切断已有连接。出口 IP 不改变游戏账号、商店或付款地区。
 
 ## 10.2.0 · 赛后核对
 
@@ -41,7 +53,7 @@
 - 初始阶段阻止休眠，保留已有电源方案、CPU 上限、游戏优先级、系统计时器、PCIe、录像和无线策略。两个连续约 8 秒的前台窗口负载相近时，优先按游戏最忙线程的 CPU 时间（不可用时参考全机最忙逻辑处理器）、游戏 3D 占用、可用内存、温度限频和帧时间选择措施。传感器不足或电池供电时不主动调整 CPU。
 - 检测到持续 CPU 竞争风险时核对插电性能偏好。反复慢帧或 CPU 竞争时，可选降低持续忙碌的隐藏启动器助手优先级。确认 GPU 或内存压力时，只处理符合条件的后台负载。不会强改游戏画质、BIOS 或网卡驱动。
 - 只在赛后复查已确认生效的实战调整。处理器和后台按同一地图、相近负载调整前一个窗口与后两个窗口比较。连续两窗 1% Low 下降超过 20% 且每秒严重慢帧增加至少 0.3 次才标为可能相关。负载不同、调整重叠或缺少对照时不作归因。
-- 启用上传保护时，仅在已识别的后台上传与双公网异常同时出现、网关无明显同步波动时自动处理。按实测上传量设初始限速，自动排除浏览器。赛后比较同一路径调整前后约 10 秒的双公网较低延迟中位数。默认网络对照模式不主动探测。游戏入站统计没有逐包时间或上行数据，无法确定某次瞬移的原因。
+- 启用上传保护时，仅在已识别的后台上传与双公网异常同时出现、网关无明显同步波动时自动处理。按实测上传量设初始限速，自动排除浏览器。赛后比较同一路径调整前后约 10 秒的双公网较低延迟中位数。开启网络对照时不主动探测。游戏入站统计没有逐包时间或上行数据，无法确定某次瞬移的原因。
 
 ## 10.1.1 · 反复掉帧与后台开销
 
@@ -54,7 +66,7 @@
 
 ## 移动瞬移或开启后 Ping 升高
 
-10.1.0 新用户在极限模式下默认启用网络对照。升级保留已有选择。关闭对照后，自动上传限速需要另行开启。网络对照只在本机记录出口变化、网卡错误和丢弃增量，退游后尝试读取系统无线断开事件的时间和次数。事件覆盖所有无线网卡，不能据此判断游戏丢包。回放可跳转至最低连续 5 秒，排除缺秒与不完整区间，仍可能含过场。无线事件和上述 5 秒定位信息均不加入反馈请求。
+11.0 新安装默认关闭网络对照并启用上传保护。升级保留已有选择。网络对照只在本机记录出口变化、网卡错误和丢弃增量，退游后尝试读取系统无线断开事件的时间和次数。事件覆盖所有无线网卡，不能据此判断游戏丢包。回放可跳转至最低连续 5 秒，排除缺秒与不完整区间，仍可能含过场。无线事件和上述 5 秒定位信息均不加入反馈请求。
 
 1. 用同一区服和相近时段的自定义游戏对照。记录游戏里的 RTT 抖动、收发丢包和帧时间，留意发生瞬移的时间。普通 Ping 看起来正常也可能存在短时抖动。
 2. 在「闪电 → 网络对照模式」打开对照，再启动极限模式。保留帧率优化，暂停 Flux 主动探测、应用流量监测、无线策略调整和应用上传限速。对照结束后可手动关掉。关掉后仅在上传与网络异常重合且存在持续抢上传的已知下载器时自动限速，手动限速另计。
@@ -80,11 +92,15 @@ Compare frame times, CPU load and public ping on a shared timeline. Download Flu
 
 Use F11 for fullscreen. Hover over either chart, click to freeze, use arrow keys to move and Esc to resume. Missing data stays blank. Public ping is separate from game latency. Frame capture currently targets VALORANT. Save work before applying optimizations and check the restoration status when a session ends.
 
-Network comparison is on by default for new users. Existing preferences are kept. The local session report checks wireless disconnect timestamps after play. The replay highlights the slowest contiguous five-second window. Neither extra field is submitted. If movement snaps back or game ping rises, compare the same server with Network comparison enabled under the lightning button. This keeps frame optimizations while pausing probes, app traffic measurement, wireless adjustments and upload limits during Extreme. Compare in-game RTT jitter, incoming and outgoing loss and frame time.
+Flux 11 closes to the tray. Login startup is optional. Enable Auto-Start in Focus and allow the capture helper for per-map summaries and local checkpoints. Only confirmed background competition can trigger temporary helper priority changes. Short probes measure two public targets and the gateway, not the game server. In Network, VPN Region offers verified third-party installers and optional Windscribe CLI controls outside gameplay. Use the chosen provider's app to disconnect before playing. Exit checks contact Cloudflare only on request.
+
+Fresh installs default to upload protection with Network comparison off. Existing preferences are kept. The local session report checks wireless disconnect timestamps after play. The replay highlights the slowest contiguous five-second window. Neither extra field is submitted. If movement snaps back or game ping rises, compare the same server with Network comparison enabled under the lightning button. This keeps frame optimizations while pausing probes, app traffic measurement, wireless adjustments and upload limits during Extreme. Compare in-game RTT jitter, incoming and outgoing loss and frame time.
 
 Wi-Fi Check tests the gateway, external IPs, DNS and web access. Repair rechecks the diagnosis first. It may flush the DNS cache or renew the current Wi-Fi DHCP lease, briefly interrupting connectivity. It keeps configured DNS servers and static IP addresses intact. Public builds check GitHub Releases for updates. On first use of Extreme or its game-launch switch, automatic reporting is preselected. Nothing is sent until you confirm. Switch it off before continuing to keep reports local. Disabling or withdrawing persists across future launches for that Windows account. Older unattended starts without a decision stay local. Eligible sessions with a severe stutter allow 30 seconds to skip or send an event tag before an untagged summary is sent. Reports include version, hardware, driver, display, FPS, frame events and network probe statistics. Export a JSON file or opt in to sharing with the maintainer on connected builds. Automatic summaries require confirmation and only cover future eligible Extreme sessions. Turn this off or withdraw reports on the originating PC. Cloudflare processes connections. Application records exclude IPs and expire after 30 days. Keep personal details out of notes and public GitHub Issues.
 
 ## 构建 / Build
+
+Run tests/recovery.ps1 for frame transport, checkpoint, link and helper checks. The optional -Providers flag requires the exact official installers listed in src/Region.cs under tools/VpnQA. These binaries are excluded from releases.
 
 Use Windows PowerShell, the x64 .NET Framework 4.8 compiler, Node.js 22+ and pnpm. First build downloads the pinned WebView2 SDK and frontend dependencies. PresentMon and its license are in vendor.
 

@@ -63,13 +63,30 @@ class Capture {
     public int Parsed;
     int[] starts,ends;
     string cachedChain,chainId,chainAddress;
-    bool SameCell(string line,int column,string old){
-        return old!=null&&ends[column]-starts[column]==old.Length&&String.CompareOrdinal(line,starts[column],old,0,old.Length)==0;
+    // A batch is borrowed for the duration of ParseRow, never retained by a Frame.
+    struct CsvRow {
+        public string Text;
+        public char[] Chars;
+        public char this[int i]{get{return Text==null?Chars[i]:Text[i];}}
+        public string Substring(int from,int len){return Text==null?new string(Chars,from,len):Text.Substring(from,len);}
+        public int IndexOf(char ch,int from,int len){
+            if(Text!=null)return Text.IndexOf(ch,from,len);
+            for(int i=from;i<from+len;i++)if(Chars[i]==ch)return i;
+            return -1;
+        }
+        public bool Matches(int at,string other){
+            if(Text!=null)return String.CompareOrdinal(Text,at,other,0,other.Length)==0;
+            for(int i=0;i<other.Length;i++)if(Chars[at+i]!=other[i])return false;
+            return true;
+        }
     }
-    string Cell(string line,int col){return line.Substring(starts[col],ends[col]-starts[col]);}
+    bool SameCell(CsvRow line,int column,string old){
+        return old!=null&&ends[column]-starts[column]==old.Length&&line.Matches(starts[column],old);
+    }
+    string Cell(CsvRow line,int col){return line.Substring(starts[col],ends[col]-starts[col]);}
     // Fast paths for PresentMon's ASCII QPC and fixed-decimal timings.
     // Keep the framework parser for signs, scientific notation and unusually precise inputs.
-    bool TimeStamp(string text,out long ticks){
+    bool TimeStamp(CsvRow text,out long ticks){
         int a=starts[q],b=ends[q];ticks=0;
         if(b<=a||b-a>18)return long.TryParse(Cell(text,q),out ticks);
         for(int i=a;i<b;i++){
@@ -79,7 +96,7 @@ class Capture {
         }
         return true;
     }
-    bool Millis(string text,out double value){
+    bool Millis(CsvRow text,out double value){
         int a=starts[m],b=ends[m],places=0;
         if(b>a&&b-a<=10){
             bool dot=false;long v=0;
@@ -96,24 +113,27 @@ class Capture {
         fallback:
         return Double.TryParse(Cell(text,m),NumberStyles.Float,CultureInfo.InvariantCulture,out value);
     }
-    bool UnknownMode(string text){
+    bool UnknownMode(CsvRow text){
         int a=starts[mode],b=ends[mode];
         while(a<b&&Char.IsWhiteSpace(text[a]))a++;
         while(b>a&&Char.IsWhiteSpace(text[b-1]))b--;
-        return b-a==7&&String.Compare(text,a,"Unknown",0,7,StringComparison.OrdinalIgnoreCase)==0;
+        return b-a==7&&text.Substring(a,7).Equals("Unknown",StringComparison.OrdinalIgnoreCase);
     }
     public void Parse(string line) {
-        if(String.IsNullOrEmpty(line))return;
-        if((starts==null||line[0]=='A'||line[0]=='a'||Char.IsWhiteSpace(line[0]))&&line.IndexOf("MsBetweenPresents",StringComparison.OrdinalIgnoreCase)>=0) {
-            var fields=line.Split(',').Select(x=>x.Trim().ToLowerInvariant()).ToList();
+        if(!String.IsNullOrEmpty(line))ParseRow(new CsvRow{Text=line},0,line.Length);
+    }
+    void ParseRow(CsvRow line,int begin,int limit){
+        if(begin>=limit)return;
+        if((starts==null||line[begin]=='A'||line[begin]=='a'||Char.IsWhiteSpace(line[begin]))&&line.Substring(begin,limit-begin).IndexOf("MsBetweenPresents",StringComparison.OrdinalIgnoreCase)>=0) {
+            var fields=line.Substring(begin,limit-begin).Split(',').Select(x=>x.Trim().ToLowerInvariant()).ToList();
             q=fields.IndexOf("qpctime");m=fields.IndexOf("msbetweenpresents");
             c=fields.IndexOf("swapchainaddress");id=fields.IndexOf("processid");drop=fields.IndexOf("dropped");mode=fields.IndexOf("presentmode");
             starts=new int[fields.Count];ends=new int[fields.Count];return;
         }
         if(q<0||m<0||c<0||id<0)return;
-        int columns=0,from=0;
-        while(columns<starts.Length&&from<=line.Length){
-            int to=line.IndexOf(',',from);if(to<0)to=line.Length;
+        int columns=0,from=begin;
+        while(columns<starts.Length&&from<=limit){
+            int to=line.IndexOf(',',from,limit-from);if(to<0)to=limit;
             starts[columns]=from;ends[columns++]=to;from=to+1;
         }
         if(columns<=Math.Max(Math.Max(q,m),Math.Max(c,id)))return;
@@ -156,7 +176,7 @@ class Capture {
         }
     }
     public bool GameAlive(){
-        try{using(var p=Process.GetProcessById(gamePid))return !p.HasExited&&p.ProcessName.Equals(Sensors.Game,StringComparison.OrdinalIgnoreCase);}
+        try{return ProcessLabel.IsGame(gamePid);}
         catch{return Sensors.Running(Sensors.Game);}
     }
     public void EndTracking(){if(tracking!=null)tracking.Dispose();}
@@ -221,7 +241,42 @@ class Capture {
             if(BitConverter.ToString(sha.ComputeHash(f)).Replace("-","")!=Hash)throw new InvalidDataException("PresentMon 文件校验失败");
         return new ProcessStartInfo(Tool,args){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=AppDomain.CurrentDomain.BaseDirectory};
     }
+    // Parse all complete records in each pipe read. The only retained strings
+    // are the process / swap chain IDs. A split record stays in the buffer.
+    internal void ReadFrames(TextReader source){
+        var block=new char[8192];int saved=0;
+        while(true){
+            if(saved==block.Length){
+                if(saved>=65536)throw new InvalidDataException("呈现记录超过预期长度");
+                Array.Resize(ref block,block.Length*2);
+            }
+            int n=source.Read(block,saved,block.Length-saved);
+            if(n==0){if(saved>0)Parse(new string(block,0,saved).TrimEnd('\r'));return;}
+            int length=saved+n;
+            int tail=Array.LastIndexOf(block,'\n',length-1,n)+1;
+            if(tail==0){saved=length;continue;}
+            var chunk=new CsvRow{Chars=block};
+            for(int start=0;start<tail;){
+                int stop=chunk.IndexOf('\n',start,tail-start);
+                ParseRow(chunk,start,stop>start&&chunk[stop-1]=='\r'?stop-1:stop);
+                start=stop+1;
+            }
+            saved=length-tail;
+            if(saved!=0)Array.Copy(block,tail,block,0,saved);
+        }
+    }
     public bool Streaming;
+    public volatile string SamplerNote="";
+    // Only the sampler just started by this Capture. Never change the game's
+    // priority, its processor affinity, or a sampler owned by another program.
+    internal static string YieldSampler(Process p){
+        try{
+            if(p.PriorityClass==ProcessPriorityClass.Normal)p.PriorityClass=ProcessPriorityClass.BelowNormal;
+            p.Refresh();
+            if(p.PriorityClass==ProcessPriorityClass.BelowNormal)return "本次测帧进程以低于正常的优先级运行。";
+        }catch{}
+        return "本次测帧优先级未确认。";
+    }
     public FrameReport Run(){
         var select=Streaming?" --process_id "+gamePid:" --process_name "+Sensors.Game+".exe";
         var duration=Streaming?" --terminate_on_proc_exit --timed 28800":" --timed 60";
@@ -233,7 +288,13 @@ class Capture {
                 else if(a.Data!=null)try{Forward(a.Data);}catch(IOException){}
             };
             p.ErrorDataReceived+=(o,a)=>{if(!String.IsNullOrEmpty(a.Data)&&Error.Length<450)Error+=a.Data+" ";};
-            try{p.Start();listening=true;p.BeginOutputReadLine();p.BeginErrorReadLine();p.WaitForExit();NeedPrivilege=p.ExitCode==6||Error.IndexOf("access denied",StringComparison.OrdinalIgnoreCase)>=0;}
+            try{p.Start();listening=true;p.BeginErrorReadLine();
+                if(Streaming&&Forward==null){
+                    SamplerNote=YieldSampler(p);
+                    try{ReadFrames(p.StandardOutput);}
+                    catch{Stop();throw;}
+                }else p.BeginOutputReadLine();
+                p.WaitForExit();NeedPrivilege=p.ExitCode==6||Error.IndexOf("access denied",StringComparison.OrdinalIgnoreCase)>=0;}
             finally{listening=false;}
         }
         return Streaming?null:Report();

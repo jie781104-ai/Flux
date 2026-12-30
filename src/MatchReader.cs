@@ -15,6 +15,8 @@ sealed class MatchMark {
     public bool Ready,Practice;
     public long Inbound,Lost,Order;
     public int Connections;
+    public RoundPerf Round;
+    public bool ThreadLimited;
     public bool Includes(long end,long us){
         return Ready&&us>0&&end-(long)(us*(Stopwatch.Frequency/1e6))>=From;
     }
@@ -28,9 +30,11 @@ sealed class MatchReader {
     bool ready,practice,inStats,hasMatch,discard;
     DateTime born,created;
     string map="";
+    readonly RoundReader rounds=new RoundReader();
+    RoundPerf lastRound;
     void ResetPhase(){
         ready=practice=inStats=hasMatch=false;
-        from=0;map="";epoch++;
+        from=0;map="";epoch++;rounds.Reset();lastRound=null;
         offset=0;line.Clear();discard=false;
         total=lost=order=connections=0;pending=dropped=-1;
     }
@@ -42,9 +46,17 @@ sealed class MatchReader {
             bool update=Has(text,"LogMapLoadModel: Update:");
             bool pause=Has(text,"::OnRoundEnded");
             bool stats=Has(text,"LogAresNetDriver: Printing NetDriver Stats");
-            if(!update&&!pause&&!stats)return;
+            bool perf=Has(text,"LogClientPerRoundTelemetryComponent:");
+            if(!perf&&rounds.Pending)rounds.Reset();
+            bool startRound=perf&&Has(text,"End of Round Perf statistics");
+            if(!update&&!pause&&!stats&&!startRound)return;
             DateTime time;
             if(text.Length<25||!DateTime.TryParseExact(text.Substring(1,23),"yyyy.MM.dd-HH.mm.ss:fff",CultureInfo.InvariantCulture,DateTimeStyles.AssumeUniversal|DateTimeStyles.AdjustToUniversal,out time)||time<minUtc||time>now.AddSeconds(5))return;
+            if(startRound){
+                rounds.Reset();
+                if(ready&&!practice&&time>=now.AddSeconds(-8))rounds.Begin(time);
+                return;
+            }
             if(stats){
                 inStats=hasMatch&&!practice;pending=dropped=-1;hasMatch=false;
                 if(ready){ready=false;epoch++;}
@@ -60,11 +72,15 @@ sealed class MatchReader {
                 Has(text,"[Local World: TRUE |")&&Has(text,"[Match Setup: TRUE |")&&Has(text,"[Map Ready: TRUE |")&&Has(text,"[Map Complete: FALSE |");
             if(map!=name||ready!=live){
                 if(map!=name)hasMatch=false;
-                epoch++;ready=live;map=name;practice=range;
+                epoch++;ready=live;map=name;practice=range;lastRound=null;
                 from=tick+5L*Stopwatch.Frequency;
             }
             if(live)hasMatch=true;
             return;
+        }
+        if(rounds.Pending){
+            var result=rounds.Feed(text);
+            if(result!=null)lastRound=result;
         }
         if(!inStats)return;
         int colon=text.IndexOf(':');
@@ -86,7 +102,7 @@ sealed class MatchReader {
         }
     }
     internal MatchMark Snapshot(long tick){
-        return new MatchMark{Id=epoch,Ready=ready&&tick>=from,Practice=practice,From=from,Inbound=total,Lost=lost,Order=order,Connections=connections};
+        return new MatchMark{Id=epoch,Round=lastRound,ThreadLimited=lastRound!=null&&lastRound.ThreadLimited,Ready=ready&&tick>=from,Practice=practice,From=from,Inbound=total,Lost=lost,Order=order,Connections=connections};
     }
     public MatchMark Read(int current,long tick){
         if(current==0&&pid==0)return null;

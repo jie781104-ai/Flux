@@ -95,7 +95,12 @@ sealed class LinkWatch {
         // A gateway spike on the same samples is not enough evidence for WAN upload throttling.
         bool localOverlap=local>=0&&tail.Any(t=>(t.Lan>=local+12||t.Lan<0)&&
             ((t.Net<0&&t.Alt<0)||(t.Net>=Base+20&&t.Alt>=alt+20)));
-        Pressure=(loss.Pressure||uploading)&&local>=0&&now.Lan>=0&&!localOverlap&&!unstable&&!weak&&!down;
+        // Allow an earlier response to a large upload only when two consecutive
+        // independent pairs spike, last-mile latency is stable and the NIC reports no errors.
+        bool burst=Base>=0&&alt>=0&&a.Length>=12&&tail.Length==8&&
+            tail.Skip(6).All(x=>x.Up>=2&&x.Net>=Base+35&&x.Alt>=alt+35&&x.Lan>=0&&x.Lan<local+8&&x.Errors==0)&&
+            now.Tick>tail[6].Tick&&now.Tick-tail[6].Tick<Stopwatch.Frequency*2;
+        Pressure=(loss.Pressure||uploading||burst)&&local>=0&&now.Lan>=0&&!localOverlap&&!unstable&&!weak&&!down;
         Calm=Base>=0&&alt>=0&&tail.Length==8&&tail.All(t=>t.Net>=0&&t.Alt>=0)&&Spikes==0&&!unstable&&!rough&&!Pressure;
         Metrics=(now.Wifi?"Wi-Fi "+(now.Signal==0?"信号未提供":now.Signal+" dBm"):"有线或虚拟网络")+"    ·    参考 "+Plot.F(Base)+" ms    ·    P95 超出 "+Plot.F(Delay)+" ms    ·    抖动 "+Plot.F(Jitter,"0.0")+" ms    ·    双节点尖峰 "+Spikes+"/"+tail.Length;
         if(down){State="两条探测同时中断";Advice=now.Lan>=0?"网关仍有响应，请核对外网和游戏内收发丢包。":"检查本地连接。不会在对局中重启网卡或更改路由。";}

@@ -68,42 +68,60 @@ sealed class LowRun {
 }
 partial class Desktop {
     bool checkingClients;
-    async void CheckLowClients(PlayLog log){
-        if(checkingClients||manualResume||!Power.AC||!YieldGroup.InFront()||guard==null||!log.Authorized)return;
-        guard.RequestYield();
+    async void CheckLowClients(PlayLog log,bool memory=false){
+        if(checkingClients||manualResume||ReadOnlyMode||log.Warn||!Power.AC||!YieldGroup.InFront()||guard==null||!log.Authorized)return;
+        if(log.During.Count==0||log.During[log.During.Count-1].Work==null)guard.RequestYield();
         if(allowSync.IsChecked!=true)return;
         int scene=log.SceneId;
-        checkingClients=true;
+        checkingClients=true;log.SyncChecks++;
+        int candidates=0;double cpuPeak=0,readPeak=0;
+        Action<string> result=msg=>{if(log!=run||finishing||closing)return;
+            log.SyncResult="同步复核 · "+msg;log.Log(log.SyncResult);AddReceipt(log.SyncResult);};
         try{
-            var pending=await System.Threading.Tasks.Task.Run(()=>{
-                var snapshot=new List<Tuple<ProcMember,long>>();
-                foreach(string name in new[]{"OneDrive","PhoneExperienceHost","YourPhone"})
-                    foreach(var p in Process.GetProcessesByName(name))using(p)try{
-                        if(GamePause.Candidate(p))snapshot.Add(Tuple.Create(new ProcMember{Id=p.Id,Name=p.ProcessName,Boot=p.StartTime,CanPause=true},p.TotalProcessorTime.Ticks));
+            var pending=await System.Threading.Tasks.Task.Run(async ()=>{
+                var snapshot=new List<Tuple<ProcMember,long,ulong>>();
+                // One process snapshot for all three eligible client names.
+                foreach(var p in Process.GetProcesses())using(p)try{
+                        string client=p.ProcessName;
+                        if(!client.Equals("OneDrive",StringComparison.OrdinalIgnoreCase)&&
+                            !client.Equals("PhoneExperienceHost",StringComparison.OrdinalIgnoreCase)&&
+                            !client.Equals("YourPhone",StringComparison.OrdinalIgnoreCase))continue;
+                        if(GamePause.Candidate(p))snapshot.Add(Tuple.Create(new ProcMember{Id=p.Id,Name=p.ProcessName,Boot=p.StartTime,CanPause=true},p.TotalProcessorTime.Ticks,FightGate.ReadBytes(p)));
                     }catch{}
                 var hot=new List<ProcMember>();
+                candidates=snapshot.Count;
                 if(snapshot.Count==0)return hot;
                 var clock=Stopwatch.StartNew();
-                System.Threading.Thread.Sleep(2200);
+                await System.Threading.Tasks.Task.Delay(1650).ConfigureAwait(false);
                 foreach(var entry in snapshot)try{
                     var m=entry.Item1;
                     using(var p=Process.GetProcessById(m.Id))
-                        if(p.StartTime==m.Boot&&GamePause.Candidate(p)&&
-                            (p.TotalProcessorTime.Ticks-entry.Item2)/1e7>=.08*clock.Elapsed.TotalSeconds)hot.Add(m);
+                        if(p.StartTime==m.Boot&&GamePause.Candidate(p)){
+                            double seconds=clock.Elapsed.TotalSeconds,busy=(p.TotalProcessorTime.Ticks-entry.Item2)/1e7;
+                            ulong end=FightGate.ReadBytes(p);
+                            cpuPeak=Math.Max(cpuPeak,busy*100/seconds);
+                            if(end>=entry.Item3&&entry.Item3>0)readPeak=Math.Max(readPeak,(end-entry.Item3)/1048576.0/seconds);
+                            if(FightGate.Confirm(busy,seconds,entry.Item3,end,memory))hot.Add(m);
+                        }
                 }catch{}
                 return hot;
             });
             if(log!=run||!log.Live||log.SceneId!=scene||finishing||manualResume||closing||trial!=null||!Power.AC||
-                allowSync.IsChecked!=true||!YieldGroup.InFront()||!Sensors.Running(Sensors.Game))return;
+                allowSync.IsChecked!=true||!YieldGroup.InFront()||!Sensors.Running(Sensors.Game)){
+                    result("前台或场景变化，未暂停。");return;
+            }
+            if(pending.Count==0){
+                result(candidates==0?"未找到获准且隐藏的同步进程。":String.Format("未确认持续争用，保留运行。峰值为单核 {0:0.0}%、读取 {1:0.0} MiB/s。",cpuPeak,readPeak));return;
+            }
             pending.RemoveAll(m=>pauses.Has(m.Id));
-            if(pending.Count==0)return;
+            if(pending.Count==0){result("目标已暂停或已预约。");return;}
             int before=pauses.ActiveCount;
             pauses.Queue(pending);
             var receipt=pauses.Update(true);
-            if(receipt!=null){PauseReceipt(receipt);log.Log(receipt);}
+            if(receipt!=null){PauseReceipt(receipt);result(receipt);}
             if(pauses.ActiveCount>before){
                 log.Low.Watching=true;log.Mark("background");
-                AddReceipt("低帧期间检测到高占用同步客户端，开始段内复查。");receiptRevision++;
+                AddReceipt("高负载同步客户端已临时暂停，退出时恢复。");receiptRevision++;
             }
         }catch(Exception ex){if(log==run)log.Log("同步负载核对未完成 "+ex.Message);}
         finally{checkingClients=false;}

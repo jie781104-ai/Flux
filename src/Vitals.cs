@@ -14,7 +14,10 @@ class Cores {
     Task<double[]> next;
     DateTime retry;
     public double[] Values=new double[0];
+    readonly CounterStream cpuCounter=new CounterStream(@"\Processor(*)\% Processor Time");
     double[] Read(){
+        double[] direct;
+        if(cpuCounter.Cpu(out direct))return direct;
         try{
             var table=new PerformanceCounterCategory("Processor").ReadCategory()["% Processor Time"];
             var values=Enumerable.Repeat(-1.0,Environment.ProcessorCount).ToArray();

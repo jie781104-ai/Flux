@@ -27,6 +27,11 @@ sealed class FrameLog {
             }
             return 1e6*n/sum;
     }
+    public FrameLog Snapshot(){
+        var copy=new FrameLog{Count=Count,Duration=Duration,Slow=Slow,Severe=Severe,Worst=Worst};
+        foreach(var p in bins)copy.bins.Add(p.Key,p.Value);
+        return copy;
+    }
     public double Latest=-1,Peak=-1;
     public void Add(int[] us,Sample s){
         if(us.Length==0)return;
@@ -55,6 +60,13 @@ sealed partial class PlayLog {
     public string LastNet="",LastLimit="",Screen="",Device="",Source="",PathSaved="";
     public bool Warn,Authorized,Stopped,Seen,Quiet;
     public readonly LowRun Low=new LowRun();
+    public readonly FightGate Fight=new FightGate();
+    public string CpuChecked="",SyncResult="";
+    public bool CpuRequested,UploadEnabled,MeterReady,PressureSeen;
+    public int SyncChecks;
+    public readonly Dictionary<int,int> CarriedPauses=new Dictionary<int,int>();
+    public readonly List<RoundPerf> Rounds=new List<RoundPerf>();
+    long lastRound;
     public readonly Adaptive Coach=new Adaptive();
     public MatchMark NetworkTotals;
     public bool Live,Practice;
@@ -68,6 +80,10 @@ sealed partial class PlayLog {
     }
     public bool SetScene(MatchMark scene){
         if(scene!=null&&scene.Inbound>0)NetworkTotals=scene;
+        if(scene!=null&&scene.Round!=null&&scene.Round.When>lastRound){
+            lastRound=scene.Round.When;
+            Rounds.Add(scene.Round);
+        }
         int id=scene==null?-1:scene.Id;
         bool live=scene!=null&&scene.Ready;
         if(id==SceneId&&live==Live)return false;
@@ -169,6 +185,9 @@ sealed partial class PlayLog {
         b.AppendLine(Delta());
         b.AppendLine("已过滤未就绪或跨场景批次 "+Excluded+" 个。训练场独立校准。");
         b.AppendLine(Audit(false));
+        b.AppendLine(RecoverySummary(false));
+        b.AppendLine(RoundPerf.Describe(Rounds));
+        b.AppendLine("同步资源争用信号 "+Fight.Reviews+" 次，实际后台复核 "+SyncChecks+" 次。是否暂停见执行明细。");
         if(During.Count>0){
             b.AppendLine("最忙逻辑处理器峰值 "+Plot.F(During.Max(s=>s.Hot))+"%   ·   GPU 3D 峰值 "+Plot.F(During.Max(s=>s.Gpu))+"%");
             b.AppendLine("CPU 最高 "+Plot.F(During.Max(s=>s.CpuTemp))+" °C   ·   GPU 最高 "+Plot.F(During.Max(s=>s.GpuTemp))+" °C   ·   GPU 温度限频 "+(During.Any(x=>x.Thermal==1)?"检测到":During.Any(x=>x.Thermal==0)?"未检测到":"未提供"));
@@ -191,7 +210,7 @@ sealed partial class PlayLog {
         b.AppendLine(Coach.State);if(Low.Detail!="")b.AppendLine(Low.Detail);b.AppendLine(Adaptive.Correlate(During,Trace));
         b.AppendLine("\n执行明细");b.AppendLine(String.Join("\n",Actions));
         b.AppendLine("\n恢复结果");b.AppendLine(recovery);
-        b.AppendLine("— 表示设备未提供读数或样本不足。完整报告仅保存在本机。赛后摘要按反馈设置处理。");
+        b.AppendLine("— 表示设备未提供读数或样本不足。完整报告只存本机。自动反馈开关仅控制匿名摘要。");
         return b.ToString();
     }
     public string Save(string recovery){

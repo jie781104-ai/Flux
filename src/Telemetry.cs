@@ -16,6 +16,7 @@ class Sample {
     public DateTime Time=DateTime.Now;
     public long Tick=Stopwatch.GetTimestamp();
     public double Cpu=-1,Gpu=-1,Mem=-1,Free=-1,Total=-1,Net=-1,Lan=-1,Up=-1,Down=-1,Fps=-1,Frame=-1,Worst=-1;
+    public bool Tunnel;
     public string Adapter="",Gateway="",Target="",Id="";
     public bool Wifi,Game,Focus;
     public double Alt=-2;
@@ -102,7 +103,16 @@ class Sensors {
     Dictionary<string,long> oldGpu=new Dictionary<string,long>(); long gpuStamp;
     DateTime retryGpu;
     AdapterMap gpuNames;
+    readonly CounterStream gpuCounter=new CounterStream(@"\GPU Engine(*)\Utilization Percentage");
     double GPU(Sample snapshot,int pid) {
+        double all,game;string best;
+        if(gpuCounter.Gpu(pid,out all,out game,out best)){
+            if(game>=0){
+                if(gpuNames==null)gpuNames=new AdapterMap();
+                snapshot.GameGpu=game;snapshot.Adapter3D=gpuNames.Lookup(best);
+            }
+            return all;
+        }
         if(DateTime.UtcNow<retryGpu)return -1;
         // Aggregate process counters by physical adapter and engine, then take the busiest 3D engine.
         try {
@@ -164,8 +174,7 @@ class Sensors {
     int knownGame;
     int GamePid(){
         if(knownGame>0)try{
-            using(var p=Process.GetProcessById(knownGame))
-                if(!p.HasExited&&p.ProcessName.Equals(Game,StringComparison.OrdinalIgnoreCase))return knownGame;
+            if(ProcessLabel.IsGame(knownGame))return knownGame;
         }catch{}
         return knownGame=FindPid(Game);
     }
@@ -210,6 +219,8 @@ class Sensors {
         try {
             Route(target);
             if(nic!=null) {
+                s.Tunnel=nic.NetworkInterfaceType==NetworkInterfaceType.Tunnel||nic.NetworkInterfaceType==NetworkInterfaceType.Ppp||
+                    new[]{"WireGuard","Wintun","Windscribe","hide.me","OpenVPN","TAP-Windows"}.Any(token=>(nic.Name+" "+nic.Description).IndexOf(token,StringComparison.OrdinalIgnoreCase)>=0);
                 s.Id=nic.Id;s.Adapter=nic.Name;s.Gateway=gateway;s.Wifi=nic.NetworkInterfaceType==NetworkInterfaceType.Wireless80211;
                 if(s.Wifi&&target!=""){
                     if(prevNic!=s.Id||DateTime.UtcNow>=radioAt){strength=Radio.Strength(s.Id);radioAt=DateTime.UtcNow.AddSeconds(4);}

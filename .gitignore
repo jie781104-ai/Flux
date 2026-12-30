@@ -19,3 +19,4 @@ tools/film-*/
 .wrangler/
 .dev.vars*
 *.private.json
+tools/VpnQA/

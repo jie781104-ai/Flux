@@ -105,12 +105,15 @@ sealed class Guard {
     }
     static int Monitor(Process owner,EventWaitHandle stop,EventWaitHandle live,EventWaitHandle risk,EventWaitHandle calm,EventWaitHandle boost,EventWaitHandle relieve,StreamWriter output,bool throttle,int forced,bool cpuEnabled,bool allowYield,bool quiet){
         if(quiet){forced=-1;throttle=false;}
-        var yield=new YieldGroup();int iteration=0;
+        var yield=new YieldGroup();int iteration=0,checks=0;
         var meter=new NetworkMeter();var cpu=new CpuBoost();var qos=new GameQos();
-        bool net=false,seen=false,good=true;
+        bool net=false,seen=false,good=true,samplerReported=false;
         Capture cap=null;Task work=null;Task<bool> apply=null;int idx=-1;bool easing=false,releasing=false;
         DateTime? gone=null;
+        var recovery=new SamplerRecovery();
         try{
+            // The capture helper should yield to the foreground game, even on the first map.
+            try{using(var self=Process.GetCurrentProcess())if(self.PriorityClass==ProcessPriorityClass.Normal)self.PriorityClass=ProcessPriorityClass.BelowNormal;}catch{}
             output.WriteLine("A|管理员已授权");
             bool tuned=false;
             if(quiet)output.WriteLine("N|网络对照中，已暂停应用流量监测和上传保护");
@@ -124,33 +127,50 @@ sealed class Guard {
 #endif
                 bool inMap=playing&&live.WaitOne(0);
                 if(!tuned&&inMap&&cpuEnabled&&cap!=null&&boost.WaitOne(0)&&Power.AC&&YieldGroup.InFront()){
-                    tuned=true;
+                    tuned=true;boost.Reset();
                     try{output.WriteLine("C|"+cpu.Apply());}catch{output.WriteLine("C|处理器策略不可用");}
                     if(cpu.Verified)output.WriteLine("T|cpu");
                 }
-                if(allowYield&&relieve.WaitOne(0)&&iteration++%3==0){
-                    string detail=yield.Tick(inMap&&YieldGroup.InFront());
+                if(allowYield&&relieve.WaitOne(0)){relieve.Reset();checks=4;}
+                // Take a short series on demand. Don't enumerate processes every second forever.
+                if(allowYield&&(checks>0||yield.Active&&(!inMap||iteration++%3==0))){
+                    bool focus=inMap&&YieldGroup.InFront();
+                    checks=focus?Math.Max(0,checks-1):0;
+                    string detail=yield.Tick(focus);
                     if(detail!=""){output.WriteLine("Y|"+detail);if(detail.Contains("已降低后台优先级")&&yield.Active)output.WriteLine("T|background");}
                 }
                 if(playing){
                     gone=null;
-                    if(!seen){
-                        seen=true;
+                    seen=true;
+                    if(work==null&&recovery.Ready){
                         try{
                             cap=new Capture{Streaming=true};cap.Track();
-                            work=Task.Run(()=>cap.Run());
+                            var owned=cap;
+                            recovery.Start();
+                            samplerReported=false;
+                            work=Task.Run(()=>owned.Run());
                             output.WriteLine("S|等待前台游戏画面");
-                        }catch{output.WriteLine("S|无法跟踪游戏前台");}
+                        }catch{if(cap!=null)cap.EndTracking();cap=null;recovery.Later();output.WriteLine("S|正在重新等待游戏前台");}
                     }
                 }else if(seen){
                     if(!gone.HasValue)gone=DateTime.UtcNow;
                     if((DateTime.UtcNow-gone.Value).TotalSeconds>5)break;
                 }
                 if(work!=null){
+                    if(!samplerReported&&cap.SamplerNote!=""){
+                        samplerReported=true;output.WriteLine("P|"+cap.SamplerNote);
+                    }
                     Frames(cap,output,false);
+                    if(!work.IsCompleted&&recovery.Stalled(Volatile.Read(ref cap.Parsed),inMap&&YieldGroup.InFront())){
+                        output.WriteLine("S|前台画面流停顿，正在恢复采样");
+                        cap.Stop();
+                    }
                     if(work.IsCompleted){
-                        output.WriteLine("S|"+(playing?"帧率采样已停止，请核对 PresentMon":"游戏退出，已停止采样"));
-                        work=null;
+                        if(work.IsFaulted)GC.KeepAlive(work.Exception);
+                        cap.EndTracking();Frames(cap,output,true);
+                        if(playing)output.WriteLine("H|采集流中断，等待重连");
+                        output.WriteLine("P|本段呈现事件 "+cap.Parsed+" 条");
+                        cap=null;work=null;recovery.Later();
                     }
                 }
                 if(apply!=null&&apply.IsCompleted){

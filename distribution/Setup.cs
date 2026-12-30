@@ -17,9 +17,9 @@ using Microsoft.Win32;
 using Path=System.IO.Path;
 [assembly:AssemblyTitle("Flux Setup")]
 [assembly:AssemblyProduct("Flux")]
-[assembly:AssemblyFileVersion("10.2.0.0")]
+[assembly:AssemblyFileVersion("11.0.0.0")]
 class Setup{
- const string Version="10.2.0";
+ const string Version="11.0.0";
  const string Reg=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\FluxDesktop";
  static string Self=Assembly.GetExecutingAssembly().Location;
  static string Base=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","FluxDesktop");
@@ -115,6 +115,17 @@ class Setup{
    VerifyPlain(dir);VerifyPlain(target);
    return FileVersionInfo.GetVersionInfo(target).FileVersion==old+".0";
  }
+ static void MaintainLaunch(bool enable){
+   if(check)return;
+   using(var app=Registry.CurrentUser.OpenSubKey(Reg))
+   using(var key=Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run",true)){
+     if(app==null||key==null)return;
+     var old=app.GetValue("DisplayIcon") as string;
+     if(String.IsNullOrEmpty(old)||!String.Equals(key.GetValue("FluxDesktop") as string,Quote(old)+" --tray",StringComparison.OrdinalIgnoreCase))return;
+     if(enable)key.SetValue("FluxDesktop",Quote(AppExe)+" --tray");
+     else key.DeleteValue("FluxDesktop",false);
+   }
+ }
  static void Install(bool stage=false){
    if(stage){
      using(var k=Registry.CurrentUser.OpenSubKey(Reg)){
@@ -126,7 +137,7 @@ class Setup{
    if(!File.Exists(AppExe)||FileVersionInfo.GetVersionInfo(AppExe).FileVersion!=Version+".0")throw new IOException("Invalid Flux version");
    if(!File.Exists(Maintenance))File.Copy(Self,Maintenance);
    if(Hash(File.OpenRead(Maintenance))!=Hash(File.OpenRead(Self)))throw new IOException("Invalid setup cache");
-   Shortcut(Desk,false);Shortcut(Menu,false);
+   Shortcut(Desk,false);Shortcut(Menu,false);MaintainLaunch(true);
    if(check)return;
    using(var k=Registry.CurrentUser.CreateSubKey(Reg)){
     k.SetValue("DisplayName","Flux");k.SetValue("DisplayVersion",Version);k.SetValue("DisplayIcon",AppExe);
@@ -139,7 +150,7 @@ class Setup{
    if(!check)using(var k=Registry.CurrentUser.OpenSubKey(Reg)){
     if(k==null||!String.Equals((string)k.GetValue("InstallLocation"),Folder,StringComparison.OrdinalIgnoreCase))throw new IOException("Use the current Flux uninstaller.");
    }
-   Shortcut(Menu,true);Shortcut(Desk,true);Extract(true);
+   MaintainLaunch(false);Shortcut(Menu,true);Shortcut(Desk,true);Extract(true);
    if(!check)Registry.CurrentUser.DeleteSubKey(Reg,false);
  }
  static int Verify(){

@@ -26,7 +26,7 @@ sealed class GamePause {
             string name=p.ProcessName.ToLowerInvariant();
             switch(name){
 #if QA
-            case "fluxwindowfixture":return p.MainModule.FileName==Path.GetFullPath("tests/FluxWindowFixture.exe");
+            case "fluxwindowfixture":return p.MainModule.FileName==Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"FluxWindowFixture.exe")||p.MainModule.FileName==Path.GetFullPath("tests/FluxWindowFixture.exe");
 #endif
             case "onedrive":case "phoneexperiencehost":case "yourphone":case "nvidia app":case "wallpaper32":case "wallpaper64":break;
             default:return false;

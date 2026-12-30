@@ -310,7 +310,7 @@ partial class Desktop {
         selectHidden=Btn("全选隐藏驻留",()=>{foreach(var a in apps)if(a.Pick!=null)a.Pick.IsChecked=a.Hidden&&a.CanClose&&a.Pick.IsEnabled;CountPicks();});
         selectSmart.IsEnabled=selectHidden.IsEnabled=false;
 
-        unpause=Btn("取消预约 / 恢复",()=>{manualResume=true;var result=pauses.Release();if(run!=null&&result!=null)run.Log(result);PauseReceipt(result);});
+        unpause=Btn("取消预约 / 恢复",()=>{manualResume=true;ReleaseHelpers();var result=pauses.Release();if(run!=null&&result!=null)run.Log(result);PauseReceipt(result);});
         expandApps=Btn("展开全部",()=>{expanded=!expanded;FoldApps();});
         unpause.Visibility=expandApps.Visibility=Visibility.Collapsed;
 

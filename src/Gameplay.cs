@@ -10,7 +10,14 @@ static class FrameBatch {
         b.Append("F|").Append(frames[end-1].Tick).Append('|');
         for(int i=begin;i<end;i++){
             if(i!=begin)b.Append(',');
-            b.Append(Math.Max(1,(int)Math.Round(frames[i].Ms*1000)));
+            int us=Math.Max(1,(int)Math.Round(frames[i].Ms*1000));
+            if(us<100000){
+                if(us>=10000)b.Append((char)('0'+us/10000));
+                if(us>=1000)b.Append((char)('0'+us/1000%10));
+                if(us>=100)b.Append((char)('0'+us/100%10));
+                if(us>=10)b.Append((char)('0'+us/10%10));
+                b.Append((char)('0'+us%10));
+            }else b.Append(us);
         }
         b.Append('|');
         for(int i=begin;i<end;i++)b.Append(frames[i].Dropped==1?'1':frames[i].Dropped==0?'0':'?');

@@ -44,12 +44,13 @@ partial class Desktop {
             Math.Abs(Stopwatch.GetTimestamp()-tick)>Stopwatch.Frequency*3||!YieldGroup.InFront()){
             c.Armed=false;AddReceipt("前台、供电或监测条件已改变，暂缓介入。");return;
         }
+        bool request=c.Kind=="CPU 竞争风险"&&!log.CpuRequested;
         string note=c.Kind+" · "+(c.Kind=="CPU 竞争风险"?
-            "请求核对插电性能偏好，保留 CPU 频率上限与加速模式。":
+            (request?"请求核对插电性能偏好，保留 CPU 频率上限与加速模式。":log.CpuChecked!=""?"本次已核对，"+log.CpuChecked:"本次已申请处理器核对，等待结果。"):
             "仅检查可让出的后台资源，保留 CPU 与游戏画质设置。");
         log.Log(note);AddReceipt(note);
-        if(c.Kind=="CPU 竞争风险")guard.RequestCpu();
-        if(c.Kind=="CPU 竞争风险"||c.Kind=="连续慢帧")guard.RequestYield();
+        if(request){log.CpuRequested=true;guard.RequestCpu();}
+        if(!manualResume&&(match==null||match.Work==null)&&(c.Kind=="CPU 竞争风险"||c.Kind=="连续慢帧"))guard.RequestYield();
         TryWallpaper(log);
         if(manualResume)AddReceipt("已手动恢复后台，跳过自动暂停。");
         receiptRevision++;

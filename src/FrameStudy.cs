@@ -125,7 +125,7 @@ sealed class Trial {
     public static string Fingerprint(Hardware h,bool ac){
         var video=VideoSettings();
         if(video.Length==0)return "";
-        string text=String.Join("|","range-102",video,h.Cpu,h.Gpu,h.Model,h.Driver,h.Video,h.Memory,ac?"ac":"dc");
+        string text=String.Join("|","range-local-103",video,h.Cpu,h.Gpu,h.Model,h.Driver,h.Video,h.Memory,ac?"ac":"dc");
         using(var hash=System.Security.Cryptography.SHA256.Create())return BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(text))).Replace("-","");
     }
     public static Trial Make(Trace t,string key,int mode){
