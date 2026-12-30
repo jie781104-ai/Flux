@@ -1,4 +1,4 @@
-param([int]$Rollout=100,[switch]$Paused,[switch]$Init)
+param([int]$Rollout=100,[switch]$Paused,[switch]$Init,[switch]$LocalOnly)
 $ErrorActionPreference='Stop'
 Set-Location "$PSScriptRoot\.."
 if($Rollout -lt 0 -or $Rollout -gt 100){throw 'Rollout 0-100'}
@@ -18,5 +18,6 @@ try{
  $bytes=[Text.Encoding]::UTF8.GetBytes(($body|ConvertTo-Json -Compress))
  $sig=$key.SignData($bytes,'SHA256')
  $envelope=[ordered]@{payload=[Convert]::ToBase64String($bytes);signature=[Convert]::ToBase64String($sig)}
- [IO.File]::WriteAllText("$PWD\docs\stable.json",($envelope|ConvertTo-Json -Compress),[Text.UTF8Encoding]::new($false))
+ $output=if($LocalOnly){"$PWD\dist\candidate.json"}else{"$PWD\docs\stable.json"}
+ [IO.File]::WriteAllText($output,($envelope|ConvertTo-Json -Compress),[Text.UTF8Encoding]::new($false))
 }finally{$key.Dispose()}

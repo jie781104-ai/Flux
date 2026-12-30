@@ -9,6 +9,9 @@ namespace Flux {
 sealed class LowRun {
     int next,previous=-2,length,strikes,cooldown;
     double reference,slowRate;
+    bool precedingDip;
+    public int Reviews;
+    public bool RecentReview{get{return cooldown>0&&previous>=cooldown-60&&previous<=cooldown-43;}}
     readonly Queue<Second> segment=new Queue<Second>();
     public int Longest,Start,Checks;
     public double Mean;
@@ -21,7 +24,7 @@ sealed class LowRun {
             var s=bins[next++];
             bool valid=s.Total>=800000&&s.Total<=1200000&&s.Worst<250000&&s.Frames>0;
             if(!valid||s.Index!=previous+1){
-                segment.Clear();length=strikes=0;sum=0;
+                segment.Clear();length=strikes=0;sum=0;precedingDip=false;
             }
             previous=s.Index;
             if(!valid)continue;
@@ -35,16 +38,23 @@ sealed class LowRun {
             double fps=group.Sum(x=>x.Frames)*1e6/group.Sum(x=>x.Total);
             double spikes=group.Sum(x=>x.Severe);
             if(group.Any(x=>x.Thermal==1)||group.Count(x=>x.Gpu>=0&&x.Gpu<85&&x.Free>=1.5)<6){
-                strikes=0;continue;
+                strikes=0;precedingDip=false;continue;
             }
+            // A few seconds above 200 shouldn't hide repeated slow frames in fights.
+            // Require pressure across both adjacent blocks, then remeasure real helper
+            // load before any action. A frame-rate dip alone cannot change a process.
+            bool dip=group.Count(x=>x.Rate>=100&&x.Rate<200)>=4&&group.Sum(x=>x.Slow)>=8&&
+                group.Any(x=>x.Rate<180)&&(spikes>0||group.Sum(x=>x.Slow)>=16);
+            bool repeated=dip&&precedingDip;
+            precedingDip=dip;
             if(Watching){
                 Checks++;
                 bool worse=fps<reference*.86&&spikes>=slowRate+2;
                 strikes=worse?strikes+1:0;
                 if(strikes>=3)return -1;
-            }else if(length>=16&&s.Index>=cooldown&&group.Sum(x=>x.Slow)>=8){
+            }else if((repeated||length>=16)&&s.Index>=cooldown&&group.Sum(x=>x.Slow)>=8){
                 reference=fps;slowRate=spikes;cooldown=s.Index+60;
-                action=1;
+                action=1;Reviews++;
             }
         }
         return action;
@@ -85,7 +95,7 @@ partial class Desktop {
             var receipt=pauses.Update(true);
             if(receipt!=null){PauseReceipt(receipt);log.Log(receipt);}
             if(pauses.ActiveCount>before){
-                log.Low.Watching=true;
+                log.Low.Watching=true;log.Coach.Changed=true;
                 AddReceipt("低帧期间检测到高占用同步客户端，开始段内复查。");receiptRevision++;
             }
         }catch(Exception ex){if(log==run)log.Log("同步负载核对未完成 "+ex.Message);}

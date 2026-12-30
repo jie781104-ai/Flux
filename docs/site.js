@@ -62,7 +62,7 @@ function read(){
 }
 $('#scrub').oninput=read
 $('#template').onclick=()=>{
- const text=en?'Flux 10.1.0\nWindow mode and screen refresh rate\nSteps\nExpected result\nActual result\n':'Flux 10.1.0\n窗口模式和屏幕刷新率\n复现步骤\n预期效果\n实际效果\n'
+ const text=en?'Flux 10.1.1\nWindow mode and screen refresh rate\nSteps\nExpected result\nActual result\n':'Flux 10.1.1\n窗口模式和屏幕刷新率\n复现步骤\n预期效果\n实际效果\n'
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff',text],{type:'text/plain;charset=utf-8'}));a.download='Flux-feedback.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
 }
 let choice

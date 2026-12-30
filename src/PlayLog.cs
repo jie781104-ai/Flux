@@ -164,6 +164,8 @@ sealed class PlayLog {
         foreach(var a in Peak.Values.OrderByDescending(f=>f.Up+f.Down).Take(8))
             b.AppendLine(a.App+"    ↑ "+TrafficPlot.Rate(a.Up)+"    ↓ "+TrafficPlot.Rate(a.Down));
         b.AppendLine("\n本局自适应核对 · "+Coach.Windows+" 个前台窗口 · "+Coach.Compared+" 次可比复查");
+        var threads=ThreadMeter.Describe(this,false);
+        if(threads.Length>0)b.AppendLine(threads);
         b.AppendLine(Coach.State);if(Low.Detail!="")b.AppendLine(Low.Detail);b.AppendLine(Adaptive.Correlate(During,Trace));
         b.AppendLine("\n执行明细");b.AppendLine(String.Join("\n",Actions));
         b.AppendLine("\n恢复结果");b.AppendLine(recovery);

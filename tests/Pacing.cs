@@ -17,12 +17,13 @@ static class Pacing{
     Console.WriteLine("100k parse ms="+watch.Elapsed.TotalMilliseconds.ToString("0.0")+" gen0="+(GC.CollectionCount(0)-start));
     Require(a.Parsed==size+500,"parsed");
  }
- static bool Feed(Adaptive a,ref int t,int frame=4000,double cpu=94,double gpu=50,double free=5,int thermal=0,bool ac=true){
+ static bool Feed(Adaptive a,ref int t,int frame=4000,double cpu=94,double gpu=50,double free=5,int thermal=0,bool ac=true,double thread=-1){
     var v=Enumerable.Repeat(frame,1000000/frame).ToArray();
     bool fired=false;
     for(int i=0;i<8;i++){
         long tick=Stopwatch.Frequency*(long)++t;
         var s=new Sample{Tick=tick,Id="A",Hot=cpu,GameGpu=gpu,Free=free,Thermal=thermal,Game=true,Total=16};
+        if(thread>=0)s.Work=new ThreadWindow{Peak=thread};
         fired|=a.Push(v,tick,s,ac);
     }
     return fired;
@@ -85,9 +86,51 @@ static class Pacing{
     Require(a.Windows==180&&a.Compared==177&&a.Reason=="","sustained sampling");
     Console.WriteLine("Adaptive checks passed. 360k synthetic frames including input generation ms="+timer.Elapsed.TotalMilliseconds.ToString("0.00"));
  }
+ static void MeterChecks(){
+    var meter=new ThreadMeter();
+    int pid=Process.GetCurrentProcess().Id;
+    Require(meter.Read(pid)==null,"first process sample needs baseline");
+    var timer=Stopwatch.StartNew();
+    while(timer.ElapsedMilliseconds<850)System.Threading.Thread.SpinWait(1000);
+    var tick=Stopwatch.StartNew();
+    var w=meter.Read(pid);
+    var elapsed=tick.Elapsed.TotalMilliseconds;
+    Require(w!=null&&w.Peak>=50&&w.Peak<=100&&w.Game>=w.Peak-5&&w.Faults>=0,"known busy thread");
+    Console.WriteLine("thread peak="+w.Peak.ToString("0.0")+"% game="+w.Game.ToString("0.0")+"% hard faults/s="+w.Faults.ToString("0.0")+" snapshot ms="+elapsed.ToString("0.00"));
+    System.Threading.Thread.Sleep(810);
+    var quiet=meter.Read(pid);
+    Require(quiet!=null&&quiet.Peak<30,"quiet process sample");
+    Require(meter.Read(0)==null&&meter.Read(pid)==null,"no stale game baseline");
+    var log=new PlayLog();
+    long hz=Stopwatch.Frequency;
+    log.Trace.Origin=hz;
+    for(int i=1;i<=16;i++){
+        var sample=new ThreadWindow{Start=i*hz,End=(i+1)*hz,Peak=i<=8?94:62,Game=305,Faults=2};
+        sample.Other[2]=11;
+        log.During.Add(new Sample{Work=sample});
+        log.Trace.Bins.Add(new Second{Index=i-1,Total=1000000,Frames=i<=8?163:212,Worst=12000});
+    }
+    string report=ThreadMeter.Describe(log,true);
+    Require(report.Contains("P95 94%")&&report.Contains("P95 62%")&&report.Contains("Browsers"),"two rate bands");
+    log.Trace.Bins[0].Worst=300000;
+    Require(!ThreadMeter.Describe(log,false).Contains("P95 94%"),"exclude stalled windows");
+ }
  public static void Main(){
+    MeterChecks();
     AdaptiveChecks();
+    var processCpu=new Adaptive();int time=0;
+    Require(!Feed(processCpu,ref time,thread:30)&&!Feed(processCpu,ref time,thread:30),"unrelated busy core");
+    Require(!Feed(processCpu,ref time,cpu:65,thread:95)&&Feed(processCpu,ref time,cpu:65,thread:95),"migrating hot game thread");
     var bins=new List<Second>();
+    var swings=Enumerable.Range(0,17).Select(i=>new Second{Index=i,Total=1000000,Frames=i%2==0?165:224,Slow=3,Severe=0,Gpu=22,Free=3}).ToList();
+    var episodes=new LowRun();
+    Require(episodes.Read(swings.Take(9).ToList())==0&&episodes.Read(swings)==1&&episodes.Reviews==1,"two blocks of intermittent dips");
+    swings[10].Thermal=1;
+    Require(new LowRun().Read(swings)==0,"hot block excluded");
+    swings[10].Thermal=0;swings[10].Worst=300000;
+    Require(new LowRun().Read(swings)==0,"break between repeated dips");
+    foreach(var item in swings){item.Worst=7000;item.Slow=0;}
+    Require(new LowRun().Read(swings)==0,"benign frame cap");
     var checkLow=new LowRun();
     for(int i=0;i<17;i++)bins.Add(new Second{Index=i,Total=1000000,Frames=162,Slow=9,Severe=1,Gpu=16,Free=4});
     Require(checkLow.Read(bins)==1&&checkLow.Longest==16,"sustained low despite available GPU");

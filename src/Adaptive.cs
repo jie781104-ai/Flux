@@ -85,11 +85,16 @@ sealed class Adaptive {
             Fps=frames.Count*1e6/period,Low=Tail(frames,100),Tail=Tail(frames,1000),
             Severe=frames.Count(v=>v>16667)*1e6/period};
         bool loaded=w.Severe>=.2||w.Low<w.Fps*.66;
+        double gameThread=Median(values.Where(v=>v.Work!=null).Select(v=>v.Work.Peak));
+        // A single busy logical CPU may belong to an unrelated program. When we
+        // have game-thread counters, use them rather than system peaks alone.
+        bool cpuPressure=gameThread>=0?gameThread>=88||(loaded&&gameThread>=80):
+            hot>=88||(loaded&&values.Count(v=>v.Hot>=85)>=values.Count*.375);
         w.Kind=values.Any(v=>v.Thermal==1)?"温度限频":
             free>=0&&free<Math.Max(1.5,Math.Min(3,s.Total*.1))?"内存紧张":
             hot<0||gpu<0||free<0?"传感器样本不足":
             gpu>=92?"游戏 GPU 高负载":
-            gpu<85&&(hot>=88||(loaded&&values.Count(v=>v.Hot>=85)>=values.Count*.375))?"CPU 竞争风险":
+            gpu<85&&cpuPressure?"CPU 竞争风险":
             w.Severe>=.2?"连续慢帧":loaded?"慢帧，瓶颈未明确":"负载平稳";
         Reset(false);
         return Evaluate(w);

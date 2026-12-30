@@ -1,4 +1,4 @@
-# Flux 10.1.0 · Windows x64
+# Flux 10.1.1 · Windows x64
 
 把帧率、电脑负载和网络延迟放在同一条时间线上。对局卡顿时，可以逐秒对照电脑和网络发生了什么。
 
@@ -28,10 +28,19 @@
 
 点击闪电 → 优化明细，可查看当前或最近一次会话的执行记录。在 Flux 前台自动展示，游戏期间不抢焦点。退出后可从本机游戏报告查看。已生效、未应用、尝试调整和实际修改分别记录。自动回滚只覆盖极限模式管理的临时调整，手动体检、无线修复和其他软件修改不在范围内。
 
-- 初始阶段阻止休眠，保留已有电源方案、CPU 上限、游戏优先级、系统计时器、PCIe、录像和无线策略。两个连续约 8 秒的前台窗口负载相近时，按最忙逻辑处理器、游戏 3D 占用、可用内存、温度限频和帧时间选择措施。传感器不足或电池供电时不主动调整 CPU。
+- 初始阶段阻止休眠，保留已有电源方案、CPU 上限、游戏优先级、系统计时器、PCIe、录像和无线策略。两个连续约 8 秒的前台窗口负载相近时，优先按游戏最忙线程的 CPU 时间（不可用时参考全机最忙逻辑处理器）、游戏 3D 占用、可用内存、温度限频和帧时间选择措施。传感器不足或电池供电时不主动调整 CPU。
 - 检测到持续 CPU 竞争风险时核对插电性能偏好。反复慢帧或 CPU 竞争时，可选降低持续忙碌的隐藏启动器助手优先级。确认 GPU 或内存压力时，只处理符合条件的后台负载。不会强改游戏画质、BIOS 或网卡驱动。
 - 实施调整后留出一个窗口。若连续三个可比窗口中，平均帧率下降超过 12%，或 1% Low 下降超过 20%，或 0.1% Low 下降超过 30% 且严重慢帧增加，触发恢复。跨窗口中断、负载或出口明显变化时不累积。重复温度限频、失去交流供电也有保护。阈值为工程判据，无法证明因果或自动辨认排位团战。
 - 上传策略生效时，双探测持续恶化或出口异常可触发恢复。默认网络对照不做主动探测。恢复会结束该次极限模式，游戏退出前不自动重启。请在优化明细核对恢复是否成功，发现异常时检查待恢复快照。
+
+## 10.1.1 · 反复掉帧与后台开销
+
+- 窗口失焦后降低界面刷新频率，停用后台数值过渡。隐藏到托盘时请求暂停 WebView2，恢复时继续。前台测帧与回滚逻辑独立运行。
+- 极限模式下，用 Windows 提供的处理器时间对比游戏最忙线程、进程硬缺页和已识别的后台应用类别。在优化明细或本机报告中分别查看低于 100、100 至不足 200、至少 200 FPS 的有效前台样本。每组至少需要 8 个配对样本。100% 代表一个逻辑处理器。最忙线程可能在变化，不能凭此确认引擎主线程。硬缺页包含文件读取，不能据此判定内存带宽不足。
+- 即使帧率偶尔回到 200 以上，连续两个 8 秒区间反复出现慢帧也能触发后台复查。只有满足原有权限和负载条件才执行临时调整。200 FPS 是复查分界，不是帧率目标。系统计数不可用时跳过相关统计。新增线程、缺页和后台分类统计仅供本机诊断，不进入反馈。
+- 本版已用历史回放和受控进程测试。尚未通过相同游戏场景的前后对照验证帧率提升。
+
+**English.** In Extreme mode, compare the busiest game thread, hard faults and selected background groups by FPS range in your local report. These metrics stay on your PC. Repeated dips now trigger a load check even when FPS occasionally recovers. An unfocused dashboard uses fewer redraws. Replays test detection logic, not FPS gains.
 
 ## 移动瞬移或开启后 Ping 升高
 
@@ -72,11 +81,11 @@ Use Windows PowerShell, the x64 .NET Framework 4.8 compiler, Node.js 22+ and pnp
 - .\build.ps1 builds dist\Flux.exe with the embedded UI. The release channel is in assets/channel.txt. Set it to local for disconnected builds.
 - .\tests\conn.ps1 checks diagnostic decisions and makes a live connectivity probe without applying network repairs.
 - .\package.ps1 creates a portable ZIP and verifies each entry.
-- .\prepare.ps1 -Repository OWNER/REPO configures the release channel and docs, rebuilds and verifies the installer. No uploads. Use this command in a release checkout only. Publish Flux-Setup.exe and SHA256SUMS.txt from delivery\site under a matching stable tag such as v10.1.0 before enabling the docs site. Enable Issues for feedback.
+- .\prepare.ps1 -Repository OWNER/REPO configures the release channel and docs, rebuilds and verifies the installer. No uploads. Use this command in a release checkout only. Publish Flux-Setup.exe and SHA256SUMS.txt from delivery\site under a matching stable tag such as v10.1.1 before enabling the docs site. Enable Issues for feedback.
 
 ## Release operators
 
-Run distribution/sign-feed.ps1 after prepare.ps1 on the original publisher account. The non-exportable Windows signing key stays in the local user key store. Never publish key material. Publish the matching release assets before advancing main with docs/stable.json. Re-sign with -Rollout 10 for a 10 percent cohort or -Paused to suspend distribution, then publish the feed change. Refresh within 180 days. Losing the signing key requires a manually installed replacement trust anchor. Forks must change the repository constant, key and feed. The detached manifest signature is separate from Authenticode. Run tests/updates.ps1 against the signed package.
+Use distribution/sign-feed.ps1 -LocalOnly and tests/updates.ps1 -LocalOnly to verify candidates without changing the public feed. Run distribution/sign-feed.ps1 after prepare.ps1 on the original publisher account. The non-exportable Windows signing key stays in the local user key store. Never publish key material. Publish the matching release assets before advancing main with docs/stable.json. Re-sign with -Rollout 10 for a 10 percent cohort or -Paused to suspend distribution, then publish the feed change. Refresh within 180 days. Losing the signing key requires a manually installed replacement trust anchor. Forks must change the repository constant, key and feed. The detached manifest signature is separate from Authenticode. Run tests/updates.ps1 against the signed package.
 
 ## License
 

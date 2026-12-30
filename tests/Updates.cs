@@ -5,7 +5,7 @@ namespace Flux {
 static class Updates {
     static void Assert(bool ok,string label){if(!ok)throw new InvalidDataException(label);Console.WriteLine("PASS "+label);}
     public static void Main(string[] args){
-        string json=File.ReadAllText("docs/stable.json");
+        string json=File.ReadAllText(args.Contains("--candidate")?"dist/candidate.json":"docs/stable.json");
         var m=SignedUpdate.Verify(json);
         Assert(m.version==Updater.CurrentVersion,"pinned signature and release version");
         using(var f=File.OpenRead("delivery/site/Flux-Setup.exe"))SignedUpdate.Validate(f,m);

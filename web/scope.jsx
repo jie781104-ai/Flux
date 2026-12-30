@@ -270,7 +270,7 @@ function Scope({type,series,span,cursor,move,lock,toggle,big=false,theme,review=
    function tick(time){
      raf=0
      if(time>start+1&&document.querySelector('dialog.fastPanel[open][data-active=true]'))return
-     const active=live&&onscreen&&!document.hidden&&!motion.matches&&!covered
+     const active=live&&document.hasFocus()&&onscreen&&!document.hidden&&!motion.matches&&!covered
      const t=active?clip((time-start)/570,0,1):1
      const lag=active?remaining(clock,time):0
      const shown=span+(prior-span)*(1-t*t*(3-2*t))

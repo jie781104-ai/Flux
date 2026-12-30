@@ -103,7 +103,10 @@ partial class Desktop {
                     batchResult.Text+"\n"+body+"   ·   "+netGuard.Text,body.Contains("无法")||session.Incomplete);
                 break;
             case 'Q':netGuard.Text=log.LastLimit=body;limitInfo.Text=body;break;
-            case 'Y':activity.Text=body;break;
+            case 'Y':
+                activity.Text=body;
+                if(body.Contains("已降低后台优先级")&&log.Low.RecentReview)log.Low.Watching=true;
+                break;
             case 'P':break;
             case 'E':log.Stopped=true;guardState.Text=body;break;
             case 'R':

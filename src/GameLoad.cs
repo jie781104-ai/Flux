@@ -48,7 +48,7 @@ static class GameLoad {
         var gpu=new Summary(a.Select(x=>x.GameGpu));
         var busy=new Summary(a.Select(x=>x.Hot));
         string model=a.Where(x=>x.Adapter3D!=""&&x.GameGpu>0).GroupBy(x=>x.Adapter3D).OrderByDescending(g=>g.Sum(x=>x.GameGpu)).Select(g=>g.Key).FirstOrDefault();
-        string label=(model??"未识别游戏显卡")+"   ·   游戏 3D P95 "+Plot.F(gpu.P95)+"%   ·   最忙线程 P95 "+Plot.F(busy.P95)+"%";
+        string label=(model??"未识别游戏显卡")+"   ·   游戏 3D P95 "+Plot.F(gpu.P95)+"%   ·   全机最忙逻辑处理器 P95 "+Plot.F(busy.P95)+"%";
         string tip;
         if(a.Any(x=>x.Thermal==1))tip="监测到显卡温度限制。先检查通风和风扇模式，再复测。";
         else if(a.Count(x=>x.Free>=0&&x.Free<1.5)>=3)tip="可用内存偏低。关闭不需要的应用后复测低帧。";

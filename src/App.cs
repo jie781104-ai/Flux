@@ -68,6 +68,7 @@ partial class Desktop {
     }
     public void ShowWindow(){W.Show();if(W.WindowState==WindowState.Minimized)W.WindowState=fullscreen?WindowState.Maximized:WindowState.Normal;W.Activate();if(tray!=null)tray.Visible=false;}
     bool yieldedToGame;
+    long nextInactivePaint;
     void YieldToMatch(bool front){
         if(yieldedToGame==front||demo||ReadOnlyMode)return;
         try{
@@ -86,7 +87,8 @@ partial class Desktop {
             var targetNow=target;
             bool quiet=QuietMatch;
             bool quietEntry=!extreme&&!ReadOnlyMode&&!blockAuto&&auto.IsChecked==true&&quietNet.IsChecked==true&&trial==null&&!session.Active;
-            var s=await Task.Run(()=>sensor.Read(quiet?"":targetNow,quietEntry));
+            bool profile=extreme&&!ReadOnlyMode;
+            var s=await Task.Run(()=>sensor.Read(quiet?"":targetNow,quietEntry,profile));
             if(closing||targetNow!=target||quiet!=QuietMatch)return;
             if(limit!=null&&!starting&&!limit.Active){
                 limitInfo.Text=limit.ExitCode==0?"临时上传策略已撤销。":"策略未运行或撤销未确认。若仍限速，请重启 Windows 以清除临时策略。";
@@ -123,7 +125,12 @@ partial class Desktop {
                 var stats=await Task.Run(()=>cap.Report());
                 if(capture==cap){if(stats.Count>1){report=stats;report.Align(samples);EstimateUI();}record.Content="采样中  "+Math.Max(0,60-(int)(DateTime.UtcNow-begun).TotalSeconds)+" s";}
             }
-            if(W.IsVisible&&(!s.Game||W.IsActive)){Refresh();Publish();}
+            // Background collection stays at the same rate. Don't recompose the glass dashboard
+            // while playing, and coalesce ticks while another desktop app is in front.
+            if(W.IsVisible&&(W.IsActive||(!s.Game&&s.Tick>=nextInactivePaint))){
+                nextInactivePaint=s.Tick+2L*Stopwatch.Frequency;
+                Refresh();Publish();
+            }
         }catch(Exception e){Note("读取失败    "+e.Message);}
         finally{busy=false;}
     }
@@ -215,7 +222,7 @@ partial class Desktop {
             if(log!=null&&log.Stopped&&!log.Warn)text+="  已停止测帧并核对临时策略。";
             if(log!=null){
                 if(!decisionShown)AddReceipt("未完成可比基线，未启动自适应性能调整。");
-                AddReceipt(log.Low.Detail);AddReceipt(Adaptive.Correlate(log.During,log.Trace));
+                AddReceipt(log.Low.Detail);AddReceipt(ThreadMeter.Describe(log,englishUI));AddReceipt(Adaptive.Correlate(log.During,log.Trace));
             }
             receiptState=(log!=null&&log.Coach.Reason!=""?"自动回滚":"专注结束")+
                 (Session.Pending||log!=null&&log.Warn?" · 撤销待核对":" · 恢复流程已完成");

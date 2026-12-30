@@ -114,6 +114,9 @@ main{margin:auto;padding:0 var(--edge) 24px;transform-origin:50% 21vh}
 .stats strong{display:inline-block;margin:6px 2px 0 0;color:var(--ink);font-weight:590;font-size:26px;letter-spacing:-.6px}
 .cores{display:flex;gap:5px;height:52px;margin-bottom:16px}
 .cores span{flex:1;background:var(--line);display:flex;align-items:flex-end;border-radius:4px}
+/* A background refresh should paint the new values once. Avoid animating
+   telemetry bars underneath the glass for another half second. */
+html[data-resting] *,html[data-resting] *::before,html[data-resting] *::after{transition:none!important}
 .cores i{width:100%;background:var(--blue);border-radius:4px;transition:height .5s var(--ease)}
 .strip{display:flex;gap:15px;align-items:center;margin:15px 0}
 .strip>div{display:flex;gap:2px;flex:1}
