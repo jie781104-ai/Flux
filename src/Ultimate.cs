@@ -67,6 +67,8 @@ partial class Desktop {
         if(!demo)try{
             using(var k=Registry.CurrentUser.OpenSubKey(Preferences)){
                 auto.IsChecked=k!=null&&Object.Equals(k.GetValue("AutoUltimate"),1);
+                wifiAuto=k!=null&&Object.Equals(k.GetValue("DetectOffline"),1);
+                autoRecover=k!=null&&Object.Equals(k.GetValue("RecoverOffline"),1);
                 quietNet.IsChecked=PassiveLink.ByDefault(k==null?null:k.GetValue("QuietNetwork"));
                 smartLimit.IsChecked=k!=null&&Object.Equals(k.GetValue("AutoLimit"),1);
                 yieldApps.IsChecked=k==null||!Object.Equals(k.GetValue("YieldApps"),0);
@@ -93,7 +95,7 @@ partial class Desktop {
             case 'C':loadInfo.Text=body;notice.Text+="\n"+body;break;
             case 'S':
                 log.Source=body;
-                if(body.Contains("帧率采样已停止")&&log.Coach.Changed&&!finishing&&log.Coach.Trip("测帧中断，无法继续验证"))RollBack(log);
+                if(body.Contains("帧率采样已停止")&&(log.Coach.Changed||log.Low.Watching)&&!finishing&&log.Coach.Trip("测帧中断，无法继续验证"))RollBack(log);
                 break;
             case 'N':
                 guardState.Text=log.LastNet=body;
@@ -121,7 +123,7 @@ partial class Desktop {
                 var match=log.During.FindLast(x=>x.Tick<=tick+Stopwatch.Frequency/2);
                 if(match!=null&&tick-match.Tick>Stopwatch.Frequency*2)match=null;
                 log.Trace.Push(us,tick,log.During,false,parts[2],match);
-                if(!finishing&&(trial==null||log.Coach.Changed)&&!autoHeld)Adapt(log,us,tick,match);
+                if(!finishing&&(trial==null||log.Coach.Changed||log.Low.Watching)&&!autoHeld)Adapt(log,us,tick,match);
                 if(trial!=null&&profile>0&&tick>trialStart&&tick-(long)(us.Sum(v=>(long)v)*Stopwatch.Frequency/1e6)>=trialStart){
                     trial.Push(us,tick,log.During,true,parts[2]);
                     if(trial.Complete){trial.Hint=GameLoad.Explain(log.During.Where(x=>x.Tick>=trialStart));FinishTrial(trial);}
@@ -184,7 +186,7 @@ partial class Desktop {
         var reason=result==1223?"未获管理员授权":"管理员监测已停止（"+result+"）";
         guardState.Text=reason;netGuard.Text=log.Quiet?"仍保留网络对照，不主动探测。":"保留整机网络探测，未启用自动限速。";
         log.Log(reason);AddReceipt(reason);receiptRevision++;UpdateSummary();
-        if((log.Coach.Changed||log.Coach.Policy)&&log.Coach.Trip("监测中断，无法继续验证"))RollBack(log);
+        if((log.Coach.Changed||log.Coach.Policy||log.Low.Watching)&&log.Coach.Trip("监测中断，无法继续验证"))RollBack(log);
         Tell("基础性能设置仍生效",reason+"。应用流量、自动限速、处理器增强和自动测帧不可用。",true);
     }
     void SetBusy(bool active){
@@ -274,7 +276,7 @@ partial class Desktop {
             var hot=found.Where(x=>x.Cpu>=1||x.Gpu>=3).OrderByDescending(x=>x.Cpu+Math.Max(0,x.Gpu)).ToList();
             string desc=found.Count+" 组驻留（"+found.Count(x=>x.Hidden)+" 组隐藏无窗口）  ·  "+(hot.Count==0?"未发现明显计算抢占":"高占用: "+String.Join("、",hot.Take(3).Select(x=>x.Display)));
             if(full)log.Log(desc);
-            var allowed=found.Where(x=>x.CanPause&&((x.Suggested&&x.Key!="OneDrive"&&x.Key!="PhoneLink"&&(x.Cpu>=1||x.Gpu>=3))||(allowSync.IsChecked==true&&(x.Key=="OneDrive"||x.Key=="PhoneLink"))));
+            var allowed=found.Where(x=>x.CanPause&&((x.Suggested&&x.Key!="OneDrive"&&x.Key!="PhoneLink"&&(x.Cpu>=1||x.Gpu>=3))||(allowSync.IsChecked==true&&x.Cpu>=.5&&(x.Key=="OneDrive"||x.Key=="PhoneLink"))));
             var pending=allowed.SelectMany(x=>x.Members).Where(m=>!pauses.Has(m.Id)).ToList();
 #if QA
             pending=pending.Where(m=>m.Name=="FluxWindowFixture").ToList();

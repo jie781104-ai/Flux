@@ -65,7 +65,7 @@ static partial class Wireless {
 partial class Desktop {
     bool repairingWifi;
     string repairResult="";
-    async void RepairWireless(){
+    async void RepairWireless(bool automatic=false){
         if(ReadOnlyMode||closing||testingWifi||repairingWifi||wirelessReport==null)return;
         if(Wireless.Plan(wirelessReport.code)=="")return;
         var old=wirelessReport;
@@ -75,6 +75,7 @@ partial class Desktop {
             if(closing)return;
             string action=Wireless.ResolveAction(old,first,session.Active||extreme||finishing||Sensors.Running(Sensors.Game));
             wirelessReport=first;
+            if(automatic&&(!wifiAuto||!autoRecover||!Wireless.CanAuto(first)||first.code!=old.code))return;
             if(action=="login"){
                 Process.Start(new ProcessStartInfo("http://www.msftconnecttest.com/redirect"){UseShellExecute=true});
                 repairResult="login";
@@ -84,6 +85,7 @@ partial class Desktop {
                 var after=await Wireless.Check();
                 if(closing)return;
                 wirelessReport=after;
+                wifiComparison=Wireless.Summary(first)+" → "+Wireless.Summary(after);
                 repairResult=after.interfaceId!=first.interfaceId||after.changed?"changed":outcome;
             }else repairResult=action;
         }catch{repairResult="failed";}

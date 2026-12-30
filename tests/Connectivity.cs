@@ -29,11 +29,16 @@ class Connectivity {
   now.code="ok";if(Wireless.ResolveAction(first,now,false)!="already")throw new Exception("online");
   now.pathKey="wifi2";if(Wireless.ResolveAction(first,now,false)!="changed")throw new Exception("changed");
   if(Wireless.Plan("portal")!="login"||Wireless.Plan("other")!="")throw new Exception("portal / VPN");
-  if(Updater.ParseRelease("{\"tag_name\":\"v10.0.0\"}")!="")throw new Exception("same version");
-  if(Updater.ParseRelease("{\"tag_name\":\"v10.0.1\"}")!="10.0.1"||Updater.ParseRelease("{\"tag_name\":\"v8.0.2\"}")!="")throw new Exception("version");
+  if(Updater.ParseRelease("{\"tag_name\":\"v10.1.0\"}")!="")throw new Exception("same version");
+  if(Updater.ParseRelease("{\"tag_name\":\"v10.1.1\"}")!="10.1.1"||Updater.ParseRelease("{\"tag_name\":\"v8.0.2\"}")!="")throw new Exception("version");
+  var d=Ready();d.pathKey="link";d.tcp=1;d.Decide();
+  if(!Wireless.CanAuto(d)||Wireless.CanReconnect(d))throw new Exception("dns guard");
+  d.tcp=0;d.Decide();if(Wireless.CanAuto(d)||!Wireless.CanReconnect(d))throw new Exception("ambiguous path");
+  d.changed=true;if(Wireless.CanAuto(d)||Wireless.CanReconnect(d))throw new Exception("stale link");
   Console.WriteLine("Repair decisions, stale reports, games, release checks PASS");
   if(Environment.GetEnvironmentVariable("FLUX_TEST_OFFLINE")=="1"){Console.WriteLine("No live probes requested");return;}
   var live=Wireless.Check().GetAwaiter().GetResult();
+  Console.WriteLine("Driver="+live.device+" "+live.driver+" neighbor="+live.neighbor+" events="+live.disconnects);
   Console.WriteLine("Live: "+live.code+" wlan="+live.link+" gateway="+live.gatewayReply+" tcp="+live.tcp+" dns="+live.resolved+" http="+live.web+" https="+live.https+" localOnly="+Wireless.LocalOnly());
  }
 }}

@@ -13,6 +13,9 @@ class WirelessReport {
     public string code="unknown", stamp="", adapter="", ip="", gateway="", dns="";
     public bool link, gatewayReply, route, tested, https, changed, siteRestricted;
     public int tcp, resolved, web, httpsCount;
+    public string device="",driver="";
+    public bool neighborChecked,neighbor,suggest;
+    public int disconnects=-1,switches;
     internal void Decide(){
         if(changed){code="changed";return;}
         if(!link){code="offline";return;}
@@ -106,6 +109,8 @@ static partial class Wireless {
     }
     static async Task<WirelessReport> Inspect(){
         var r=new WirelessReport();var key=PathInfo(r);r.pathKey=key;
+        var detail=new WirelessReport{link=r.link,interfaceId=r.interfaceId,route=r.route,ip=r.ip,gateway=r.gateway};
+        var local=Task.Run(()=>InspectLocal(detail));
         if(r.link&&r.ip!=""&&r.gateway!=""&&r.route){
             var gw=Gateway(r.gateway);
             var a=Tcp("1.1.1.1",r.ip);var b=Tcp("8.8.8.8",r.ip);
@@ -115,6 +120,10 @@ static partial class Wireless {
             r.gatewayReply=gw.Result;r.tcp=(a.Result?1:0)+(b.Result?1:0);
             r.resolved=(x.Result?1:0)+(y.Result?1:0);
             r.web=web.Result;r.httpsCount=(secure.Result==1?1:0)+(other.Result==1?1:0);r.https=r.httpsCount>0;r.siteRestricted=secure.Result==3||other.Result==3;r.tested=true;
+        }
+        if(await Task.WhenAny(local,Task.Delay(2200)).ConfigureAwait(false)==local&&!local.IsFaulted){
+            r.device=detail.device;r.driver=detail.driver;r.neighbor=detail.neighbor;r.neighborChecked=detail.neighborChecked;
+            r.disconnects=detail.disconnects;r.switches=detail.switches;r.suggest=detail.suggest;
         }
         r.changed=key!=PathInfo(new WirelessReport());
         r.Decide();return r;
@@ -144,23 +153,26 @@ partial class Desktop {
     int misses;
     DateTime nextNlm, nextWifi;
     string wifiLink="";
-    async void CheckWireless(){
+    async void CheckWireless(bool automatic=false){
         if(testingWifi||closing)return;
         if(QuietMatch){Note(englishUI?"End network comparison first.":"网络对照中，结束后可检测。");return;}
-        testingWifi=true;repairResult="";nextWifi=DateTime.UtcNow.AddMinutes(3);
+        testingWifi=true;repairResult=wifiComparison="";nextWifi=DateTime.UtcNow.AddMinutes(3);
         Publish();
         var origin=wifiLink;
         var result=await Wireless.Check();
         if(closing)return;
         if(origin!=wifiLink){result.changed=true;result.Decide();}
         wirelessReport=result;testingWifi=false;
+        if(automatic&&autoRecover&&wifiAuto&&Wireless.CanAuto(result)&&DateTime.UtcNow>=nextRecovery&&!UpdateBlocked()){
+            nextRecovery=DateTime.UtcNow.AddMinutes(20);RepairWireless(true);
+        }
         Publish();
     }
     async void WatchWireless(Sample s){
         var link=s.Id+"|"+s.Gateway;
         if(wifiLink!=link){
             wifiLink=link;misses=0;wifiSuspect=wifiLocal=false;
-            wirelessReport=null;repairResult="";nextNlm=nextWifi=DateTime.MinValue;
+            wirelessReport=null;repairResult=wifiComparison="";nextNlm=nextWifi=DateTime.MinValue;
         }
         if(s.Target==""||(!s.Wifi&&s.Id!="")){wifiSuspect=false;misses=0;return;}
         misses=s.Net<0&&s.Alt<0?Math.Min(4,misses+1):0;
@@ -172,7 +184,7 @@ partial class Desktop {
             wifiLocal=only;
         }
         wifiSuspect=wifiLocal||misses>=3;
-        if(wifiAuto&&!s.Game&&!extreme&&wifiSuspect&&DateTime.UtcNow>=nextWifi)CheckWireless();
+        if(wifiAuto&&!s.Game&&!extreme&&wifiSuspect&&DateTime.UtcNow>=nextWifi)CheckWireless(true);
     }
 }
 }

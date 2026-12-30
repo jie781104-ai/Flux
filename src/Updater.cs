@@ -8,7 +8,7 @@ using System.Web.Script.Serialization;
 using System.Collections.Generic;
 namespace Flux{
 static class Updater{
- public const string CurrentVersion="10.0.0";
+ public const string CurrentVersion="10.1.0";
  static readonly string repository=ReadChannel();
  static string ReadChannel(){
   using(var reader=new StreamReader(typeof(Updater).Assembly.GetManifestResourceStream("channel"))){
@@ -23,24 +23,37 @@ static class Updater{
    var v=new Version(Convert.ToString(row["tag_name"]).TrimStart('v','V'));
    return v>new Version(CurrentVersion)?v.ToString():"";
  }
- public static string Latest(){
-  // The legacy compiler can default to SSL 3.0 / TLS 1.0 before any Wi-Fi checks run.
-  // Leave system defaults alone when the framework already uses them.
-  var protocols=ServicePointManager.SecurityProtocol;
-  if((int)protocols!=0 && (protocols&SecurityProtocolType.Tls12)==0)
-    ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
-  var request=(HttpWebRequest)WebRequest.Create("https://api.github.com/repos/"+repository+"/releases/latest");
-  request.UserAgent="Flux/"+CurrentVersion;request.AllowAutoRedirect=false;
-  request.Timeout=request.ReadWriteTimeout=7000;
-  using(var response=request.GetResponse())
-  using(var sr=new StreamReader(response.GetResponseStream()))return ParseRelease(sr.ReadToEnd());
- }
+
 }
 partial class Desktop{
  System.Windows.Controls.Button updateBtn;
  System.Windows.Controls.TextBlock updateTag;
  bool checkingUpdate;
- string pendingVersion="";
+ ReleaseInfo offer;
+ bool installBusy;
+ bool UpdateBlocked(){return closing||session.Active||extreme||finishing||capture!=null||trial!=null||repairingWifi||Session.Pending||Sensors.Running(Sensors.Game);}
+ async Task InstallUpdate(ReleaseInfo picked){
+   if(!SignedUpdate.Installed()){
+     Info(englishUI?"Use your installed desktop shortcut without elevation.":"请使用已安装的桌面快捷方式，以普通权限启动。");return;
+   }
+   IProgress<int> progress=new Progress<int>(v=>{
+      if(!closing&&installBusy){updateTag.Text=(englishUI?"Downloading ":"正在下载 ")+v+"%";Publish();}
+   });
+   installBusy=true;
+   try{
+     string file=await Task.Run(()=>SignedUpdate.Download(picked,progress.Report,()=>closing||Sensors.Running(Sensors.Game)));
+     if(UpdateBlocked()||!SignedUpdate.Installed())throw new OperationCanceledException();
+     using(var hold=File.Open(file,FileMode.Open,FileAccess.Read,FileShare.Read)){
+       SignedUpdate.Validate(hold,picked);
+       if(FileVersionInfo.GetVersionInfo(file).FileVersion!=picked.version+".0")throw new InvalidDataException();
+       using(var self=Process.GetCurrentProcess())
+       using(var child=Process.Start(new ProcessStartInfo(file,"--upgrade "+self.Id){UseShellExecute=false})){
+         if(child==null)throw new IOException();
+       }
+     }
+     W.Close();
+   }finally{installBusy=false;}
+ }
  void AutoCheckUpdateOnce(){if(Updater.GetRepo()!="")CheckChannel(false);}
  void HandleUpdateClick(){CheckChannel(true);}
  void ChannelPage(string suffix){
@@ -49,23 +62,26 @@ partial class Desktop{
  async void CheckChannel(bool manual){
   if(checkingUpdate||demo||ReadOnlyMode||closing)return;
   if(Updater.GetRepo()==""){
-   if(manual)Info(englishUI?"Local build 10.0.0. Public releases are not connected yet.":"本地版本 10.0.0。公开发布渠道尚未启用。");
+   if(manual)Info(englishUI?"Local build 10.1.0. Public releases are not connected yet.":"本地版本 10.1.0。公开发布渠道尚未启用。");
    return;
   }
-  if(session.Active||extreme||Sensors.Running(Sensors.Game)){
-    if(manual)Info(englishUI?"Check after the game or Focus ends.":"请在游戏和专注结束后检查更新。");
+  if(UpdateBlocked()){
+    if(manual)Info(englishUI?"Finish gaming, capture and recovery first.":"请先结束游戏、采样及恢复任务。");
     return;
   }
-  if(manual&&pendingVersion!=""){ChannelPage("/releases/latest");return;}
-  checkingUpdate=true;updateBtn.IsEnabled=false;
+  checkingUpdate=true;updateBtn.IsEnabled=false;Publish();
   try{
-   string version=await Task.Run(()=>Updater.Latest());
-   if(closing)return;
-   pendingVersion=version;
-   updateTag.Text=version==""?(englishUI?"Up to date":"已是最新版本"):(englishUI?"Available · ":"发现更新 · ")+version;
-   updateBtn.Content=Label("spark",version==""?(englishUI?"Check for updates":"检查更新"):(englishUI?"View release":"查看新版"),"Ink");
-   if(version!=""&&!manual)Tell(englishUI?"Update available":"发现新版本","Flux "+version+(englishUI?" · Open Settings to view the release.":" · 在设置中查看发布详情。"));
-  }catch{if(!closing)updateTag.Text=englishUI?"Could not check releases. Try later.":"无法检查更新，请稍后重试。";}
+    var selected=offer;
+    offer=await Task.Run(()=>SignedUpdate.Check());
+    if(closing)return;
+    if(manual&&offer!=null&&selected!=null&&selected.hash==offer.hash&&!UpdateBlocked()){
+      await InstallUpdate(offer);return;
+    }
+    updateTag.Text=offer==null?(englishUI?"Up to date":"已是最新版本"):
+        "Flux "+offer.version+" · "+(offer.size/1048576.0).ToString("0.0")+" MB";
+    updateBtn.Content=Label("spark",offer==null?(englishUI?"Check for updates":"检查更新"):(englishUI?"Update now":"立即更新"),"Ink");
+  }catch(OperationCanceledException){updateTag.Text=englishUI?"Deferred until idle":"已暂缓，空闲后可重新更新";}
+   catch{if(!closing)updateTag.Text=englishUI?"Update unavailable or verification failed. Retry.":"网络或校验异常，保留原版，请重试。";}
   finally{checkingUpdate=false;if(!closing){updateBtn.IsEnabled=true;Publish();}}
  }
  void OpenFeedback(){ChannelPage("/issues/new/choose");}

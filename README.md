@@ -1,10 +1,18 @@
-# Flux 10.0.0 · Windows x64
+# Flux 10.1.0 · Windows x64
 
 把帧率、电脑负载和网络延迟放在同一条时间线上。对局卡顿时，可以逐秒对照电脑和网络发生了什么。
 
 [下载 Windows 版 / Download](https://github.com/jie781104-ai/Flux/releases/latest/download/Flux-Setup.exe) · [官网 / Website](https://jie781104-ai.github.io/Flux/) · [反馈 / Issues](https://github.com/jie781104-ai/Flux/issues/new/choose) · [SHA-256](https://github.com/jie781104-ai/Flux/releases/latest/download/SHA256SUMS.txt)
 
 ![Flux in light mode](docs/media/zh-sun.jpg)
+
+## 10.1 更新、无线修复和低帧复查
+
+**从 10.0 或更早版本升级**　请退出游戏和托盘中的 Flux，点击顶部链接安装一次。10.1 起，已安装的普通权限桌面版启动时会核对签名清单。出现「立即更新」后点击一次即可下载、核验并重启。游戏和专注期间暂缓。旧版、便携包和未配置官方渠道的构建无法原地接入。
+
+**无线检测**　查看网卡型号、版本、本地链路与最近 24 小时的无线事件。支持 ASUS FA608UH 指定 RTL8852CE 子型号与内置官方版本对照，其他型号提供 Windows 可选更新入口。不会自行安装驱动。若同一 Wi-Fi 上其他设备正常，检查地址、网关、双公网连接和系统 DNS。允许后，非游戏时段两次确认 DNS 失效或缺少地址、网关才尝试清缓存或续租，20 分钟最多一次。原配置重连单独手动触发，取决于 Windows 无线权限。保留现有 DNS。
+
+**持续低帧**　连续低于 200 FPS 的片段在本地报告列出。结合慢帧密度、温度和 GPU 余量复查后台负载。只有开启同步暂停选项、确实测到处理器占用且没有可见窗口，才会在该路径尝试暂停对应的同步客户端。无法据此判定团战或承诺 FPS 增益。
 
 ## 安装和使用
 
@@ -27,7 +35,7 @@
 
 ## 移动瞬移或开启后 Ping 升高
 
-10.0.0 新用户在极限模式下默认启用网络对照。升级保留已有选择。关闭对照后，自动上传限速需要另行开启。网络对照只在本机记录出口变化、网卡错误和丢弃增量，退游后尝试读取系统无线断开事件的时间和次数。事件覆盖所有无线网卡，不能据此判断游戏丢包。回放可跳转至最低连续 5 秒，排除缺秒与不完整区间，仍可能含过场。无线事件和上述 5 秒定位信息均不加入反馈请求。
+10.1.0 新用户在极限模式下默认启用网络对照。升级保留已有选择。关闭对照后，自动上传限速需要另行开启。网络对照只在本机记录出口变化、网卡错误和丢弃增量，退游后尝试读取系统无线断开事件的时间和次数。事件覆盖所有无线网卡，不能据此判断游戏丢包。回放可跳转至最低连续 5 秒，排除缺秒与不完整区间，仍可能含过场。无线事件和上述 5 秒定位信息均不加入反馈请求。
 
 1. 用同一区服和相近时段的自定义游戏对照。记录游戏里的 RTT 抖动、收发丢包和帧时间，留意发生瞬移的时间。普通 Ping 看起来正常也可能存在短时抖动。
 2. 在「闪电 → 网络对照模式」打开对照，再启动极限模式。保留帧率优化，暂停 Flux 主动探测、应用流量监测、无线策略调整和应用上传限速。对照结束后可手动关掉。关掉后仅在上传与网络异常重合且存在持续抢上传的已知下载器时自动限速，手动限速另计。
@@ -64,7 +72,11 @@ Use Windows PowerShell, the x64 .NET Framework 4.8 compiler, Node.js 22+ and pnp
 - .\build.ps1 builds dist\Flux.exe with the embedded UI. The release channel is in assets/channel.txt. Set it to local for disconnected builds.
 - .\tests\conn.ps1 checks diagnostic decisions and makes a live connectivity probe without applying network repairs.
 - .\package.ps1 creates a portable ZIP and verifies each entry.
-- .\prepare.ps1 -Repository OWNER/REPO configures the release channel and docs, rebuilds and verifies the installer. No uploads. Use this command in a release checkout only. Publish Flux-Setup.exe and SHA256SUMS.txt from delivery\site under a matching stable tag such as v10.0.0 before enabling the docs site. Enable Issues for feedback.
+- .\prepare.ps1 -Repository OWNER/REPO configures the release channel and docs, rebuilds and verifies the installer. No uploads. Use this command in a release checkout only. Publish Flux-Setup.exe and SHA256SUMS.txt from delivery\site under a matching stable tag such as v10.1.0 before enabling the docs site. Enable Issues for feedback.
+
+## Release operators
+
+Run distribution/sign-feed.ps1 after prepare.ps1 on the original publisher account. The non-exportable Windows signing key stays in the local user key store. Never publish key material. Publish the matching release assets before advancing main with docs/stable.json. Re-sign with -Rollout 10 for a 10 percent cohort or -Paused to suspend distribution, then publish the feed change. Refresh within 180 days. Losing the signing key requires a manually installed replacement trust anchor. Forks must change the repository constant, key and feed. The detached manifest signature is separate from Authenticode. Run tests/updates.ps1 against the signed package.
 
 ## License
 

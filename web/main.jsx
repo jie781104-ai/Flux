@@ -323,11 +323,11 @@ function Panel({id,d,open,ask,pref,change,lang,changeLang,commit,tone,selectTone
   <Line title={en?'Appearance':'外观'}><Segment labels={en?['System','Light','Dark']:['跟随系统','浅色','深色']} index={['system','light','dark'].indexOf(pref)} onChange={i=>change(['system','light','dark'][i])} name={en?'Appearance':'外观'}/></Line>
   <Line title={en?'Full Screen':'全屏显示'} detail={en?'Press F11 to toggle, Esc to exit':'F11 切换，Esc 退出'}><Switch aria-label={en?'Full Screen':'全屏显示'} checked={d.fullscreen} onCheckedChange={()=>send('full')}/></Line>
   <Line title={en?'Privileges':'权限'} detail={d.admin?(en?'Running as Administrator':'以管理员身份运行'):(en?'Running as standard user.':'当前以普通用户身份运行。')}>{!d.admin&&<Cmd d={d} id="admin">{en?'Relaunch as Admin':'管理员重启'}</Cmd>}</Line>
-  <Line title={en?'Software Update':'检查更新'} detail={d.repo?d.update:(en?'Local preview · public releases pending':'本地体验版 · 暂未连接公开发布渠道')}><Cmd d={d} id="update"/></Line>
+  <Line title={en?'Software Update':'检查更新'} detail={d.repo?d.update:(en?'Local preview · public releases pending':'本地体验版 · 暂未连接公开发布渠道')}><Cmd d={d} id="update" loading={d.updating}>{d.newVersion?(en?'Update now':'立即更新'):(en?'Check':'检查更新')}</Cmd></Line>
   {d.sharing?.endpoint&&!d.sharing.undecided&&<Line title={en?'Automatic match feedback':'赛后自动反馈'} detail={d.sharing.automatic?(en?'On · Turn off to cancel pending summaries.':'已开启 · 关闭后取消待发送的摘要。'):(en?'Off · Stays off until you choose to re-enable.':'已关闭 · 开启极限模式也不会重新打开。')}><Switch aria-label={en?'Automatic match feedback':'赛后自动反馈'} checked={d.sharing.automatic} disabled={d.readOnly} onCheckedChange={v=>{if(!v)send('share:{"action":"disable"}');else ask('enableFeedback')}}/></Line>}
   <FeedbackBox d={d} en={en} send={send}/>
   <Line title={en?'Restore Snapshot':'恢复快照'} detail={d.pending?(en?'Pending temporary settings detected.':'检测到待恢复的设置。'):d.active?(en?'End active session and revert temporary tweaks.':'结束当前会话并还原临时设置。'):(en?'No pending temporary changes.':'当前没有待恢复的更改。')}><Cmd d={d} id="restore" disabled={!d.active&&!d.pending}>{en?'Restore Now':'立即恢复'}</Cmd></Line>
-  <p>Flux Liquid {d.version||'10.0.0'}　·　Windows x64　·　Glisse</p></>
+  <p>Flux Liquid {d.version||'10.1.0'}　·　Windows x64　·　Glisse</p></>
  if(id==='ranking')return <><Line title={en?'Live Upload':'实时上传'} detail={d.topUp||(en?'Start Extreme Mode to inspect app flows.':'等待极限模式开始采样。')}/><Line title={en?'Live Download':'实时下载'} detail={d.topDown||(en?'Start Extreme Mode to inspect app flows.':'等待极限模式开始采样。')}/><p>{d.guard} {d.policy}</p><Line title={en?'NIC Download':'网卡下载'} detail={d.down}/><Line title={en?'NIC Upload':'网卡上传'} detail={d.up}/></>
  if(id==='probe')return <Probe d={d} en={en}/>
  if(id==='trial')return <>
@@ -403,7 +403,7 @@ function App(){
      setData(last=>last&&last.clockMs===data.clockMs&&last.period===data.period&&last.node===data.node&&last.reviewing===data.reviewing&&last.ping===data.ping?{...data,rows:last.rows}:data)
    }
    mode.addEventListener('change',sync)
-   bridge?.addEventListener('message',handle);send('ready');if(localStorage.getItem('flux.wifiAuto')==='1')send('wifiAuto:1')
+   bridge?.addEventListener('message',handle);send('ready');if(localStorage.getItem('flux.wifiAuto')==='1')send('wifiAuto:1');if(localStorage.getItem('flux.recovery')==='1')send('recover:1')
    return ()=>{bridge?.removeEventListener('message',handle);mode.removeEventListener('change',sync)}
  },[])
  useEffect(()=>{
@@ -461,6 +461,7 @@ function App(){
   const handle=setTimeout(()=>dismiss(),reduce()||rawD.game?0:Math.max(0,1370-performance.now()))
   return ()=>{clearTimeout(handle);stop()}
  },[!!rawD])
+ const [later,setLater]=useState('')
  const seenReceipt=useRef(0)
  useEffect(()=>{
   const n=d?.decision?.revision
@@ -511,7 +512,11 @@ function App(){
        icon={<Zap fill={d.extreme&&d.active?'currentColor':'none'}/>} onClick={e=>open('focus',e)}/><i aria-hidden="true"/></div>
    </nav>
    {d.sharing?.prompt&&<FirstShare key={d.sharing.prompt} source={d.sharing.prompt} en={en} send={send}/>}
-   {d.sharing?.pendingReport>=0&&!(d.banner&&d.caution)&&!panel&&!dialog?<MatchTag key={d.sharing.pendingReport} d={d} en={en}/>:d.banner&&panel!=='receipt'?<Glass className="notice" style={{borderRadius:23}} role="status"><div><b>{d.banner}</b><p>{d.body}</p></div><button className="jump" aria-label={en?'Dismiss':'知道了'} onClick={()=>send('dismiss')}><X size={18}/></button></Glass>:localizedToast&&<div className="toast" role="status">{localizedToast}</div>}
+   {d.newVersion&&d.newVersion!==later&&!d.game&&!d.active&&!panel&&!dialog&&!d.sharing?.prompt&&!(d.sharing?.pendingReport>=0)&&!d.caution?
+    <Glass className="notice" style={{borderRadius:23}} role="status"><div><b>{en?'Software update':'发现新版本'} · {d.newVersion}</b><p>{d.update}</p></div>
+    <Cmd d={d} primary id="update" loading={d.updating}>{en?'Update now':'立即更新'}</Cmd>
+    <Button disabled={d.updating} onClick={()=>setLater(d.newVersion)}>{en?'Later':'稍后'}</Button></Glass>:
+    d.sharing?.pendingReport>=0&&!(d.banner&&d.caution)&&!panel&&!dialog?<MatchTag key={d.sharing.pendingReport} d={d} en={en}/>:d.banner&&panel!=='receipt'?<Glass className="notice" style={{borderRadius:23}} role="status"><div><b>{d.banner}</b><p>{d.body}</p></div><button className="jump" aria-label={en?'Dismiss':'知道了'} onClick={()=>send('dismiss')}><X size={18}/></button></Glass>:localizedToast&&<div className="toast" role="status">{localizedToast}</div>}
    {['focus','settings'].map(id=><FastPanel key={id} active={panel===id} source={origin} name={id} title={nameMap[id]} en={en} footer={footer[id]} onDismiss={()=>setPanel('')}>{panelContent(id)}</FastPanel>)}
    <Modal ref={modal} open={regular} className="crystalForm" title={panel==='receipt'?(en?'Optimization details':'优化明细'):nameMap[panel]||'Flux'} onOpenChange={v=>{if(!v)setPanel('')}} footer={footer[panel]}>
      {regular&&<div className="inside">{panelContent(panel)}</div>}

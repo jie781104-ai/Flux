@@ -87,6 +87,18 @@ static class Pacing{
  }
  public static void Main(){
     AdaptiveChecks();
+    var bins=new List<Second>();
+    var checkLow=new LowRun();
+    for(int i=0;i<17;i++)bins.Add(new Second{Index=i,Total=1000000,Frames=162,Slow=9,Severe=1,Gpu=16,Free=4});
+    Require(checkLow.Read(bins)==1&&checkLow.Longest==16,"sustained low despite available GPU");
+    checkLow.Watching=true;
+    for(int i=17;i<41;i++)bins.Add(new Second{Index=i,Total=1000000,Frames=120,Slow=20,Severe=3,Gpu=16,Free=4});
+    Require(checkLow.Read(bins)==-1&&checkLow.Checks==3,"low load local regression");
+    var batches=new Adaptive();
+    var sensors=new List<Sample>();
+    for(int i=1;i<=8;i++)sensors.Add(new Sample{Tick=i*Stopwatch.Frequency,Hot=92,GameGpu=15,Free=4,Game=true});
+    batches.Push(Enumerable.Repeat(5000,1600).ToArray(),sensors.Last().Tick,sensors.Last(),true,sensors);
+    Require(batches.Windows==1,"delayed sensor alignment");
    for(int i=0;i<5;i++)Benchmark();
 #if NINE
    var read=new Capture();

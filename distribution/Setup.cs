@@ -17,9 +17,9 @@ using Microsoft.Win32;
 using Path=System.IO.Path;
 [assembly:AssemblyTitle("Flux Setup")]
 [assembly:AssemblyProduct("Flux")]
-[assembly:AssemblyFileVersion("10.0.0.0")]
+[assembly:AssemblyFileVersion("10.1.0.0")]
 class Setup{
- const string Version="10.0.0";
+ const string Version="10.1.0";
  const string Reg=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\FluxDesktop";
  static string Self=Assembly.GetExecutingAssembly().Location;
  static string Base=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","FluxDesktop");
@@ -197,7 +197,53 @@ class Setup{
   win.Content=stack;
   return win;
  }
+ // Run from the signed-manifest-verified package. Leave the old registration
+ // and both shortcuts untouched until the installed WebView has answered.
+ static int Upgrade(int pid){
+   string old=null;Process next=null;
+   var links=new[]{Path.Combine(Desk,"Flux.lnk"),Path.Combine(Menu,"Flux.lnk")};
+   var copies=new byte[2][];
+   var values=new System.Collections.Generic.Dictionary<string,object>();
+   bool committing=false,exited=false;
+   try{
+     using(var k=Registry.CurrentUser.OpenSubKey(Reg)){
+       if(k==null||!OlderInstall(k.GetValue("DisplayVersion") as string,k.GetValue("InstallLocation") as string))return 2;
+       old=Path.Combine((string)k.GetValue("InstallLocation"),"Flux.exe");
+       foreach(var name in k.GetValueNames())values[name]=k.GetValue(name);
+     }
+     try{using(var prev=Process.GetProcessById(pid)){
+       if(!prev.HasExited&&(!String.Equals(prev.MainModule.FileName,old,StringComparison.OrdinalIgnoreCase)||!prev.WaitForExit(20000)))return 3;
+     }}catch(ArgumentException){}catch(InvalidOperationException){}
+     Running();exited=true;
+     if(Process.GetProcessesByName("VALORANT-Win64-Shipping").Length>0)throw new IOException();
+     Extract(false);
+     if(FileVersionInfo.GetVersionInfo(AppExe).FileVersion!=Version+".0")throw new IOException();
+     for(int i=0;i<2;i++)if(File.Exists(links[i])){VerifyPlain(links[i]);copies[i]=File.ReadAllBytes(links[i]);}
+     string token=Guid.NewGuid().ToString("N");
+     using(var ready=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\FluxReady"+token)){
+       next=Process.Start(new ProcessStartInfo(AppExe,"--updated "+token){UseShellExecute=false,WorkingDirectory=Folder});
+       bool ok=false;
+       for(int i=0;i<150&&!next.HasExited;i++)if(ready.WaitOne(200)){ok=true;break;}
+       if(!ok||next.HasExited)throw new IOException("Startup check");
+     }
+     committing=true;
+     Install(true);
+     return 0;
+   }catch{
+     if(committing){
+       for(int i=0;i<2;i++)try{if(copies[i]!=null)File.WriteAllBytes(links[i],copies[i]);}catch{}
+       try{using(var k=Registry.CurrentUser.CreateSubKey(Reg))foreach(var pair in values)k.SetValue(pair.Key,pair.Value);}catch{}
+     }
+     if(exited)try{
+       if(next!=null&&!next.HasExited){next.CloseMainWindow();next.WaitForExit(5000);}
+       if(next==null||next.HasExited)Process.Start(new ProcessStartInfo(old){UseShellExecute=false});
+     }catch{}
+     MessageBox.Show(L("新版未通过启动或安装检查，请使用旧版快捷方式并核对版本。","Update failed. Check the original shortcut and version."),"Flux");
+     return 4;
+   }finally{if(next!=null)next.Dispose();}
+ }
  [STAThread]static int Main(string[] a){
+   if(a.Length==2&&a[0]=="--upgrade"){int pid;return int.TryParse(a[1],out pid)&&pid>0?Upgrade(pid):2;}
    if(a.Contains("--verify"))return Verify();
    if(a.Length==1&&a[0]=="--stage-current-user"){
      try{Install(true);return 0;}catch(Exception ex){Console.Error.WriteLine(ex.Message);return 1;}

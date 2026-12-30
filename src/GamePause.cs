@@ -43,6 +43,7 @@ sealed class GamePause {
     }
     readonly List<ProcMember> waiting=new List<ProcMember>();
     readonly Dictionary<int,SafeFileHandle> active=new Dictionary<int,SafeFileHandle>();
+    public int ActiveCount{get{return active.Count;}}
     public bool Pending{get{return waiting.Count+active.Count>0;}}
     public bool Has(int id){return active.ContainsKey(id)||waiting.Any(x=>x.Id==id);}
     public string Status="";

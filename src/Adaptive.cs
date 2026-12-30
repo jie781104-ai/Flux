@@ -25,13 +25,14 @@ sealed class Adaptive {
     readonly List<int> frames=new List<int>(5000);
     readonly List<Sample> values=new List<Sample>();
     long last,period,seen;
+    string adapter="";
     int bad,heat,grace;
     public bool Trip(string why){
         if(Reason!="")return false;
         Reason=why;State="触发自动恢复 · "+why;return true;
     }
     void Reset(bool gap){
-        frames.Clear();values.Clear();period=0;
+        frames.Clear();values.Clear();period=0;adapter="";
         if(gap){bad=0;previous=null;last=0;}
     }
     static double Tail(List<int> a,int d){
@@ -40,7 +41,7 @@ sealed class Adaptive {
         for(int i=0;i<n;i++)sum+=a[a.Count-1-i];
         return 1e6*n/sum;
     }
-    public bool Push(int[] us,long tick,Sample s,bool ac){
+    public bool Push(int[] us,long tick,Sample s,bool ac,List<Sample> history=null){
         if(Reason!=""||us.Length==0||tick<=last)return false;
         long delta=0;
         foreach(int v in us){
@@ -54,7 +55,24 @@ sealed class Adaptive {
             if(!ac)State="电池供电，保留原策略";
             return false;
         }
-        if(values.Count>0&&(s.Link!=values[0].Link||s.Adapter3D!=values[0].Adapter3D))Reset(true);
+        // PresentMon can deliver multiple seconds together. Count distinct aligned sensor samples.
+        if(history!=null&&delta>1100000){
+            long start=tick-(long)(delta*(hz/1e6));
+            int i=history.Count;
+            while(i>0&&history[i-1].Tick>=start)i--;
+            for(;i<history.Count;i++){
+                var h=history[i];
+                if(h.Tick<=seen||h.Tick>=s.Tick||!h.Game||h.Link!=s.Link)continue;
+                if(values.Count>0&&h.Link!=values[0].Link){Reset(true);return false;}
+                if(h.Adapter3D!=""){
+                    if(adapter!=""&&h.Adapter3D!=adapter){Reset(true);return false;}
+                    adapter=h.Adapter3D;
+                }
+                seen=h.Tick;values.Add(h);
+            }
+        }
+        if(values.Count>0&&(s.Link!=values[0].Link||adapter!=""&&s.Adapter3D!=""&&s.Adapter3D!=adapter))Reset(true);
+        if(s.Adapter3D!="")adapter=s.Adapter3D;
         if(s.Tick!=seen){seen=s.Tick;values.Add(s);}
         last=tick;period+=delta;frames.AddRange(us);
         if(period<8000000&&frames.Count<24000)return false;
@@ -63,7 +81,7 @@ sealed class Adaptive {
         }
         frames.Sort();
         double hot=Median(values.Select(v=>v.Hot)),gpu=Median(values.Select(v=>v.GameGpu)),free=Median(values.Select(v=>v.Free));
-        var w=new Window{Link=s.Link,Adapter=s.Adapter3D,Hot=hot,Gpu=gpu,Free=free,
+        var w=new Window{Link=s.Link,Adapter=adapter,Hot=hot,Gpu=gpu,Free=free,
             Fps=frames.Count*1e6/period,Low=Tail(frames,100),Tail=Tail(frames,1000),
             Severe=frames.Count(v=>v>16667)*1e6/period};
         bool loaded=w.Severe>=.2||w.Low<w.Fps*.66;

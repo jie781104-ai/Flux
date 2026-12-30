@@ -30,7 +30,10 @@ partial class Desktop {
     }
     void Adapt(PlayLog log,int[] us,long tick,Sample match){
         var c=log.Coach;int count=c.Windows;
-        bool action=c.Push(us,tick,match,Power.AC);
+        int pressure=log.Low.Read(log.Trace.Bins);
+        if(pressure<0&&c.Trip("低帧段内连续三次帧率降低且严重慢帧增加")){RollBack(log);return;}
+        if(pressure>0&&trial==null&&match!=null&&Math.Abs(Stopwatch.GetTimestamp()-tick)<Stopwatch.Frequency*3)CheckLowClients(log);
+        bool action=c.Push(us,tick,match,Power.AC,log.During);
         if(count!=c.Windows){
             if(c.Windows<=2||action||c.Windows%10==0)log.Log(c.Report);
             if(!decisionShown&&(c.Decided||c.Windows>=3)){

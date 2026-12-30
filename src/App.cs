@@ -215,7 +215,7 @@ partial class Desktop {
             if(log!=null&&log.Stopped&&!log.Warn)text+="  已停止测帧并核对临时策略。";
             if(log!=null){
                 if(!decisionShown)AddReceipt("未完成可比基线，未启动自适应性能调整。");
-                AddReceipt(Adaptive.Correlate(log.During,log.Trace));
+                AddReceipt(log.Low.Detail);AddReceipt(Adaptive.Correlate(log.During,log.Trace));
             }
             receiptState=(log!=null&&log.Coach.Reason!=""?"自动回滚":"专注结束")+
                 (Session.Pending||log!=null&&log.Warn?" · 撤销待核对":" · 恢复流程已完成");
@@ -329,10 +329,20 @@ partial class Desktop {
     }
 }
 static class Program {
+    static string handshake;
+    public static void SignalReady(){
+        if(handshake==null)return;
+        try{using(var e=EventWaitHandle.OpenExisting(@"Local\FluxReady"+handshake))e.Set();}catch{}
+        handshake=null;
+    }
     [STAThread] public static int Main(string[] args) {
         if(args.Length>0&&args[0]=="--guard")return Guard.Serve(args);
         if(args.Length>0&&args[0]=="--frames")return Capture.Serve(args);
         if(args.Length>0&&args[0]=="--limit")return UploadLimit.Serve(args);
+        if(args.Length==2&&args[0]=="--updated"){
+            Guid g;if(!Guid.TryParseExact(args[1],"N",out g))return 2;
+            handshake=g.ToString("N");
+        }
         Desktop.ReadOnlyMode=args.Contains("--preview");
         using(var mutex=new Mutex(false,Desktop.ReadOnlyMode?@"Local\Flux.Liquid.Eight.View":@"Local\Flux.Performance.Desktop.v1")) {
             bool owns=false;

@@ -41,6 +41,7 @@ export function Diagnostics({d,en}){
   flushed:T('已刷新 DNS 缓存','DNS cache cleared'),renewed:T('已续租 Wi-Fi 地址','Wi-Fi lease renewed'),denied:T('系统未允许修复，可检查管理员权限','Action denied. Check permissions'),
   changed:T('网络已切换，已停止修复','Network changed. Repair stopped'),different:T('复测结果已改变，未修改设置','Diagnosis changed. No changes made'),
   busy:T('请先结束游戏和专注模式','Exit your game and Focus first'),manual:T('未找到可续租的动态地址，已保留原配置','No DHCP lease found. Configuration preserved'),
+  rejoin:T('已请求使用原配置重连，请核对复测结果','Reconnection requested. Check the new results.'),
   already:T('连接已自行恢复，无需修复','Connection recovered on its own'),login:T('请完成网页登录并复测','Sign in and run the test again'),failed:T('修复未完成，请检查网络设置','Repair incomplete. Review network settings')
  }[d.repairResult]
  const yes=T('通过','Passed'),no=T('未通过','Failed'),skip=T('未检测','Skipped')
@@ -59,12 +60,20 @@ export function Diagnostics({d,en}){
  {!busy&&r&&<small>{T('上次检测','Last test')} · {r.stamp}</small>}
  {!busy&&feedback&&<div className="repairStatus" role="status">{feedback}{['flushed','renewed'].includes(d.repairResult)?(r?.code==='ok'?T(' · 复测通过',' · Verified'):T(' · 仍有异常，请检查路由器或联系网络管理员',' · Still limited. Check the router or network administrator')):''}</div>}
  {!busy&&kind&&<div className="fixBox"><Button className="fixWifi" variant="filled" icon={<Wrench/>} onClick={()=>send('fixWifi')} disabled={locked}>{kind==='login'?T('打开登录页','Open sign-in'):T('一键修复','Repair now')}</Button><span>{action}</span></div>}
+ {!busy&&d.wifiComparison&&<p>{T('修复前后','Before → after')} · {d.wifiComparison}</p>}
+ {!busy&&d.canRejoin&&<div className="fixBox"><Button disabled={locked} onClick={()=>send('rejoin')}>{T('用原配置重连','Rejoin Wi-Fi')}</Button><span>{T('可能短暂断网，仅请求重新连接当前已保存的 Wi-Fi。','May briefly disconnect. Uses this saved profile only.')}</span></div>}
+ {!busy&&r?.neighborChecked&&<p>{r.neighbor?T('路由器在本地链路可达。网关 Ping 超时本身不能证明断网。','Router responded on the local link. Missing ping alone is inconclusive.'):T('未确认路由器的本地地址响应。其他设备正常时，优先检查本机连接和 DHCP。','Local router address not confirmed. Check this adapter and DHCP.')}</p>}
+ {!busy&&r?.device&&<div className="line"><div><b>{r.device}</b><p>{r.driver} {r.suggest&&T(' · ASUS 可用新版 6001.16.174.103',' · ASUS update 6001.16.174.103 available')}</p>
+ {r.disconnects>=0&&<p>{T('近 24 小时断开事件','Disconnections in 24h')} {r.disconnects} · {T('含请求切换','Connection switches')} {r.switches}</p>}</div>
+ <Button disabled={locked} onClick={()=>send('driverPage')}>{r.suggest?'ASUS':T('可选更新','Optional updates')}</Button></div>}
  {!busy&&rows.map(([label,ok,info])=>{const Icon=ok==null?MinusCircle:ok?CheckCircle2:AlertCircle
  return <div className="wifiRow" key={label} data-pass={String(ok)}><Icon size={17}/><b>{label}</b><span>{ok==null?(label===T('网关','Gateway')&&r.gateway?r.gateway:skip):info||no}</span></div>})}
  <div className="actions"><Button variant={kind?'glass':'filled'} icon={<RefreshCw/>} disabled={busy} loading={busy} onClick={()=>send('wireless')}>{r?T('重新检测','Run again'):T('开始检测','Run test')}</Button>
  <Button icon={<Network/>} onClick={()=>send('internet')}>{T('网络设置','Network settings')}</Button></div>
  <div className="line"><div><b>{T('异常时自动检测','Automatic diagnosis')}</b><p>{T('Windows 提示无网络或两个公网节点连续无响应时，最多每 3 分钟检测一次。暂停探测后不自动运行。','Runs at most once every 3 minutes after repeated failures. Pausing probes disables automatic checks.')}</p></div>
  <Switch checked={!!d.wifiAuto} aria-label={T('异常时自动检测','Automatic diagnosis')} onCheckedChange={v=>{localStorage.setItem('flux.wifiAuto',v?'1':'0');send('wifiAuto:'+Number(v))}}/></div>
+ {d.wifiAuto&&<div className="line"><div><b>{T('空闲时自动修复','Recover while idle')}</b><p>{T('连续两次确认 DNS 故障或缺少地址、网关后，刷新缓存或续租。每 20 分钟最多一次，游戏中停用。','Recheck before flushing DNS or renewing missing DHCP settings. Once per 20 minutes, outside games.')}</p></div>
+ <Switch checked={!!d.autoRecover} aria-label={T('空闲时自动修复','Recover while idle')} onCheckedChange={v=>{localStorage.setItem('flux.recovery',v?'1':'0');send('recover:'+Number(v))}}/></div>}
  <p>{T('仅检测 IPv4 连通性与系统解析，不更改 DNS。会访问微软联网探测页、微软网站、example.com，并测试 1.1.1.1 和 8.8.8.8 的 443 端口。','Checks IPv4 and system DNS without changing settings. Uses Microsoft connectivity and web endpoints, example.com, and TCP 443 on 1.1.1.1 and 8.8.8.8.')}</p>
  </div>
 }

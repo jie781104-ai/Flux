@@ -10,6 +10,29 @@ static class Radio {
     [DllImport("wlanapi.dll")] static extern uint WlanCloseHandle(IntPtr h,IntPtr p);
     [DllImport("wlanapi.dll")] static extern void WlanFreeMemory(IntPtr p);
     [DllImport("wlanapi.dll")] static extern uint WlanQueryInterface(IntPtr h,ref Guid id,int op,IntPtr r,out int size,out IntPtr data,out int kind);
+    [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)]
+    struct ConnectArgs{
+        public int Mode;
+        [MarshalAs(UnmanagedType.LPWStr)] public string Profile;
+        public IntPtr Ssid,Bssid;
+        public int Type,Flags;
+    }
+    [DllImport("wlanapi.dll")] static extern uint WlanConnect(IntPtr h,ref Guid id,ref ConnectArgs args,IntPtr reserved);
+    // Submit the current saved infrastructure profile without explicitly disconnecting.
+    public static bool Rejoin(string name){
+        Guid id;IntPtr h=IntPtr.Zero,data=IntPtr.Zero;
+        if(!Guid.TryParse(name,out id))return false;
+        try{
+            int size,kind;uint ver;
+            if(WlanOpenHandle(2,IntPtr.Zero,out ver,out h)!=0)return false;
+            if(WlanQueryInterface(h,ref id,7,IntPtr.Zero,out size,out data,out kind)!=0||size<520||
+                Marshal.ReadInt32(data)!=1||Marshal.ReadInt32(data,4)!=0)return false;
+            string profile=Marshal.PtrToStringUni(IntPtr.Add(data,8),256).TrimEnd('\0');
+            if(String.IsNullOrEmpty(profile)||Sensors.Running(Sensors.Game))return false;
+            var args=new ConnectArgs{Profile=profile,Type=1};
+            return WlanConnect(h,ref id,ref args,IntPtr.Zero)==0;
+        }catch{return false;}finally{if(data!=IntPtr.Zero)WlanFreeMemory(data);if(h!=IntPtr.Zero)WlanCloseHandle(h,IntPtr.Zero);}
+    }
     public static int Strength(string name){
         Guid id;IntPtr h=IntPtr.Zero,data=IntPtr.Zero;
         if(!Guid.TryParse(name,out id))return 0;

@@ -77,7 +77,7 @@ partial class Desktop {
                             SaveFeedback(msg.Substring(13));return;
                         }
                         if(msg==null||msg.Length>72)return;
-                        if(msg=="ready")loadedUI=true;
+                        if(msg=="ready"){loadedUI=true;Program.SignalReady();}
                         else if(loadedUI)DispatchLiquid(msg);
                         Publish();
                     }catch(Exception x){Note(x.GetBaseException().Message);}
@@ -97,6 +97,11 @@ partial class Desktop {
         MessageBox.Show(W,reason,"Flux");W.Close();
     }
     static void Click(Button b){if(b!=null&&b.IsEnabled)b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));}
+    void SaveRecovery(string name,bool value){
+#if !QA
+        if(!ReadOnlyMode&&!demo)using(var k=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Preferences))k.SetValue(name,value?1:0);
+#endif
+    }
     void DispatchLiquid(string msg){
         var p=msg.Split(':');int i=-1;
         if(p.Length>1&&!Int32.TryParse(p[1],out i))return;
@@ -125,7 +130,13 @@ partial class Desktop {
             case "compare":Click(compareButton);return;
             case "reset":ResetComparison();return;
             case "wireless":CheckWireless();return;
-            case "wifiAuto":wifiAuto=i==1;return;
+            case "wifiAuto":wifiAuto=i==1;SaveRecovery("DetectOffline",wifiAuto);return;
+            case "recover":autoRecover=i==1;SaveRecovery("RecoverOffline",autoRecover);return;
+            case "rejoin":Rejoin();return;
+            case "driverPage":
+                if(wirelessReport!=null&&wirelessReport.suggest)System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://www.asus.com/laptops/for-gaming/tuf-gaming/asus-tuf-gaming-a16-2025/helpdesk_download?model2Name=FA608UH"){UseShellExecute=true});
+                else Settings("ms-settings:windowsupdate-optionalupdates");
+                return;
             case "scan":Click(scanBtn);return;
             case "inspect":Click(findApps);return;
             case "smart":Click(selectSmart);return;
@@ -193,7 +204,7 @@ partial class Desktop {
                 {"hidden",selectHidden},{"pause",pauseSelectedBtn},{"resume",unpause},{"closeApps",clean},{"trial",startTrial},{"update",updateBtn}
             };
             var data=new {
-                decision=DecisionView(),hostActive=W.IsActive,matchStats,pacingWindow,localEvidence=study==previousTrace?lastLinkEvidence:"",reportRevision,sharing=ShareState(),quietMatch=QuietMatch,page,wirelessReport,testingWifi,wifiSuspect,wifiAuto,repairingWifi,repairResult,version=Updater.CurrentVersion,repo=Updater.GetRepo(),readOnly=ReadOnlyMode,fullscreen,admin=Session.Admin,ac=Power.AC,extreme,finishing,active=session.Active,netOnly,
+                decision=DecisionView(),hostActive=W.IsActive,matchStats,pacingWindow,localEvidence=study==previousTrace?lastLinkEvidence:"",reportRevision,sharing=ShareState(),quietMatch=QuietMatch,page,wirelessReport,testingWifi,wifiSuspect,wifiAuto,autoRecover,wifiComparison,canRejoin=Wireless.CanReconnect(wirelessReport),repairingWifi,repairResult,version=Updater.CurrentVersion,repo=Updater.GetRepo(),readOnly=ReadOnlyMode,fullscreen,admin=Session.Admin,ac=Power.AC,extreme,finishing,active=session.Active,netOnly,
                 incomplete=session.Incomplete||(run!=null&&guardState.Text.Contains("无法")), guardGranted=run!=null&&run.Authorized, guardFailed=run!=null&&(run.Warn||run.Stopped),
                 elapsed=run==null?0:Math.Max(0,(int)(DateTime.Now-run.Start).TotalSeconds),
                 clockMs=now.Tick*1000.0/System.Diagnostics.Stopwatch.Frequency,
@@ -201,7 +212,7 @@ partial class Desktop {
                 disabled=buttons.Where(k=>!k.Value.IsEnabled).Select(k=>k.Key).ToArray(),
                 labels=buttons.Where(k=>k.Value.Content is string).ToDictionary(k=>k.Key,k=>k.Value.Content as string),
                 status=status.Text,noticeId,caution=noticeCaution,banner=banner.Visibility==Visibility.Visible?bannerTitle.Text:"",body=bannerBody.Text,
-                model=hw.Model,cpu=cpuText.Text,gpu=gpuText.Text,ram=hw.Memory,display=hw.Video,driver=hw.Driver,update=updateTag.Text,
+                model=hw.Model,cpu=cpuText.Text,gpu=gpuText.Text,ram=hw.Memory,display=hw.Video,driver=hw.Driver,update=updateTag.Text,newVersion=offer==null?"":offer.version,updating=installBusy,
                 wifi=last.Wifi,adapter=last.Adapter,signal=last.Signal,core=cores.Values,coreStatus=coreStatus.Text,heat=heatStatus.Text,
                 gpuPower=board.Watt,gpuTemp=board.Temp,gpuClock=board.Clock,vram=board.Used,cap=board.Cap,maxW=board.Max,timer=resolutionMs,
                 activity=activity.Text,load=loadInfo.Text,ready=gameReady.Text,sessionInfo=notice.Text,
