@@ -31,7 +31,6 @@ static class Pacing{
  static Adaptive Ready(ref int t){
     var a=new Adaptive();
     Require(!Feed(a,ref t)&&Feed(a,ref t)&&a.Armed&&a.Kind=="CPU 竞争风险","two foreground windows");
-    a.Changed=true;
     Require(!Feed(a,ref t),"grace");
     return a;
  }
@@ -49,7 +48,7 @@ static class Pacing{
     Require(!Feed(a,ref t,5000)&&!Feed(a,ref t,5000)&&!Feed(a,ref t),"brief fight should recover");
     for(int i=0;i<4;i++)Require(!Feed(a,ref t,5000,95,97),"mismatched GPU");
     Require(!Feed(a,ref t,5000)&&!Feed(a,ref t,5000),"wait for sustained change");
-    Require(Feed(a,ref t,5000)&&a.Reason!=""&&!Feed(a,ref t,5000),"rollback fires once");
+    Require(!Feed(a,ref t,5000)&&!Feed(a,ref t,5000),"no performance rollback");
     a=new Adaptive();
     Require(!Feed(a,ref t,4000,55,96)&&Feed(a,ref t,4000,55,96)&&a.Kind.Contains("GPU"),"GPU branch");
     a=new Adaptive();
@@ -62,28 +61,11 @@ static class Pacing{
         Require(!Feed(a,ref t,4000,93,20,6,0,false),"battery");
     }
     a=Ready(ref t);
-    Require(a.Observe(new Sample(),false,true),"AC disconnected");
-    a=Ready(ref t);
-    for(int i=0;i<3;i++)Require(a.Observe(new Sample{Thermal=1,Tick=++t*Stopwatch.Frequency},true,true)==(i==2),"thermal rollback");
-    a=Ready(ref t);t+=6;
-    Require(!Feed(a,ref t,5000)&&!Feed(a,ref t,5000),"two worse");
-    t+=6;Require(!Feed(a,ref t,5000),"gap resets strike count");
-    a=Ready(ref t);
-    for(int i=0;i<3;i++)Require(a.Evaluate(new Adaptive.Window{Link="A||",Adapter="",Fps=250,Hot=94,Gpu=50,Low=180,Tail=150,Free=5})==(i==2),"low regression");
-    a=Ready(ref t);
-    for(int i=0;i<3;i++)Require(a.Evaluate(new Adaptive.Window{Link="A||",Adapter="",Fps=250,Hot=94,Gpu=50,Low=245,Tail=80,Free=5,Severe=.5})==(i==2),"tail plus clustered slow frames");
-    a=new Adaptive();
-    var net=new Sample{Id="A",Target="node",Net=21,Alt=25};
-    for(int i=0;i<8;i++){net.Tick=++t*Stopwatch.Frequency;Require(!a.Observe(net,true,false),"link baseline");}
-    a.Policy=true;net.Net=net.Alt=110;
-    for(int i=0;i<6;i++){net.Tick=++t*Stopwatch.Frequency;Require(a.Observe(net,true,false)==(i==5),"dual RTT regression");}
-    a=new Adaptive{Policy=true};net.Net=net.Alt=-1;
-    for(int i=0;i<6;i++){net.Tick=++t*Stopwatch.Frequency;Require(!a.Observe(net,true,true),"quiet no probe");}
-    for(int i=0;i<3;i++){net.Tick=++t*Stopwatch.Frequency;Require(a.Observe(net,true,false)==(i==2),"dual outage");}
+    for(int i=0;i<8;i++)Require(!Feed(a,ref t,5000,93,20,6,1),"thermal signal does not end session");
     a=new Adaptive();
     var timer=Stopwatch.StartNew();
-    for(int i=0;i<180;i++){Feed(a,ref t);if(a.Armed)a.Changed=true;}
-    Require(a.Windows==180&&a.Compared==177&&a.Reason=="","sustained sampling");
+    for(int i=0;i<180;i++){Feed(a,ref t);}
+    Require(a.Windows==180,"sustained sampling");
     Console.WriteLine("Adaptive checks passed. 360k synthetic frames including input generation ms="+timer.Elapsed.TotalMilliseconds.ToString("0.00"));
  }
  static void MeterChecks(){
@@ -115,7 +97,76 @@ static class Pacing{
     log.Trace.Bins[0].Worst=300000;
     Require(!ThreadMeter.Describe(log,false).Contains("P95 94%"),"exclude stalled windows");
  }
+ static void SceneChecks(){
+    long hz=Stopwatch.Frequency;
+    var m=new MatchReader();
+    DateTime now=new DateTime(2026,1,1,2,0,0,DateTimeKind.Utc);
+    Action<string,int> parse=(line,t)=>m.Parse("[2026.01.01-01.00.00:000]"+line,hz*t,now.AddHours(-2),now);
+    string pattern="LogMapLoadModel: Update: [Map Name: NAME |] [Local World: TRUE |] [Match Setup: TRUE |] [Map Ready: TRUE |] [Map Complete: FALSE |]";
+    var log=new PlayLog();
+    foreach(string name in new[]{"MainMenuV2","Init","CharacterSelectPersistentLevel",""}){
+        parse(pattern.Replace("NAME",name),1);log.SetScene(m.Snapshot(hz*30));
+        Require(!log.Live&&!log.Accept(null,hz*30,1000000),"exclude menu and selection");
+    }
+    parse(pattern.Replace("Map Ready: TRUE","Map Ready: FALSE"),34);
+    Require(!m.Snapshot(50*hz).Ready,"loading");
+    parse(pattern,51);Require(!m.Snapshot(55*hz).Ready,"settling");
+    var s=new Sample{Scene=m.Snapshot(56*hz),Game=true,Tick=56*hz};log.SetScene(s.Scene);
+    Require(log.Live&&!log.Accept(s,56*hz,1000000)&&log.Accept(s,57*hz,1000000),"exclude cross-boundary frames");
+    parse("::OnRoundEnded",58);
+    Require(!m.Snapshot(60*hz).Ready&&m.Snapshot(62*hz).Ready,"round guard");
+    parse(pattern.Replace("Map Complete: FALSE","Map Complete: TRUE"),65);
+    parse("LogAresNetDriver: Printing NetDriver Stats",66);
+    foreach(var line in new[]{"  -> InTotalPackets: 205"," -> InTotalPacketsLost: 3 (1.46%)","  -> InOutOfOrderPackets: 1"})m.Parse(line,66*hz,now,now);
+    var result=m.Snapshot(67*hz);log.SetScene(result);
+    Require(!log.Live&&result.Lost==3&&result.Inbound==205&&result.Order==1,"post-game totals");
+    parse(pattern.Replace("NAME","RangeV2"),70);
+    log.SetScene(m.Snapshot(81*hz));Require(log.Practice&&log.Live&&log.SceneTrace!=log.Trace,"practice separation");
+    log=new PlayLog{SceneId=7,Live=true};
+    Require(log.Audit(false).Contains("缺少可比")&&!log.Delta().Contains("%"),"no unsupported gain");
+    for(int i=0;i<3;i++)log.Coach.Samples.Add(new Adaptive.Window{Scene=7,Link="A",Adapter="A",Hot=90,Gpu=45,Free=5,Low=i==0?200:130,Severe=i,Start=(2+8*i)*hz,End=(10+8*i)*hz});
+    log.Mark("cpu",10*hz);
+    Require(log.Audit(false).Contains("持续恶化 1")&&log.Live,"only flag paired impact after play");
+    log.Coach.Samples[1].Scene=8;
+    Require(log.Audit(false).Contains("缺少可比"),"do not compare maps");
+    log.Mark("upload",70*hz);
+    for(int i=58;i<=82;i++)log.During.Add(new Sample{Scene=new MatchMark{Ready=true,Id=7},Tick=i*hz,Id="A",Target="A",Lan=2,Net=i<70?21:88,Alt=i<70?22:92});
+    Require(log.Audit(false).Contains("延迟升高 1"),"network association only");
+    log.Quiet=true;
+    Require(log.Audit(false).Contains("缺少可比"),"quiet sessions");
+    Require(GameQos.TargetRate(.3)==512000&&GameQos.TargetRate(2)==1200000&&GameQos.TargetRate(10)==4000000,"upload bounds");
+    var network=Enumerable.Range(1,30).Select(i=>new Sample{Tick=i*hz,Id="a",Gateway="g",Target="p",Lan=2,Net=i>26?70:20,Alt=i>26?72:22,Up=i>26?3:0}).ToList();
+    Require(new LinkWatch(network).Pressure,"sustained upload with dual delay");
+    foreach(var item in network.Skip(26))item.Lan=58;
+    Require(!new LinkWatch(network).Pressure,"do not throttle overlapping LAN spike");
+    foreach(var item in network)item.Lan=-1;
+    Require(!new LinkWatch(network).Pressure,"missing local comparison");
+    var trials=Enumerable.Range(0,6).Select(i=>new Trial{Mode=i/3,Avg=200+20*(i/3),Low=100-10*(i/3)}).ToArray();
+    Require(!Trial.Compare(trials.Take(5)).Contains("差值")&&Trial.Compare(trials).Contains("+10")&&Trial.Compare(trials).Contains("-10"),"3+3 measured differences");
+    Console.WriteLine("PASS phase, post-game review, upload bounds and measured comparisons");
+ }
+ static void Replay(){
+    string file=Environment.GetEnvironmentVariable("FLUX_MATCH_REPLAY");
+    if(String.IsNullOrEmpty(file))return;
+    var m=new MatchReader();long hz=Stopwatch.Frequency,tick=0;
+    DateTime first=DateTime.MinValue;
+    int ready=0;
+    foreach(string line in System.IO.File.ReadLines(file)){
+        DateTime dt;
+        if(line.Length>=25&&line[0]=='['&&DateTime.TryParseExact(line.Substring(1,23),"yyyy.MM.dd-HH.mm.ss:fff",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out dt)){
+            tick=(long)(dt.TimeOfDay.TotalSeconds*hz);
+        }
+        m.Parse(line,tick,DateTime.MinValue,new DateTime(2090,1,1));
+        var mark=m.Snapshot(tick);
+        if(mark.Ready&&!mark.Practice&&first==DateTime.MinValue)first=DateTime.MinValue.AddSeconds(mark.From/(double)hz);
+        if(mark.Ready)ready++;
+    }
+    var end=m.Snapshot(tick);
+    Console.WriteLine("REPLAY first active UTC "+first.ToString("HH:mm:ss.fff")+" packets="+end.Inbound+" lost="+end.Lost+" reordered="+end.Order+" sessions="+end.Connections);
+    Require(ready>0&&end.Inbound>0,"missing markers");
+ }
  public static void Main(){
+    SceneChecks();Replay();
     MeterChecks();
     AdaptiveChecks();
     var processCpu=new Adaptive();int time=0;
@@ -136,7 +187,7 @@ static class Pacing{
     Require(checkLow.Read(bins)==1&&checkLow.Longest==16,"sustained low despite available GPU");
     checkLow.Watching=true;
     for(int i=17;i<41;i++)bins.Add(new Second{Index=i,Total=1000000,Frames=120,Slow=20,Severe=3,Gpu=16,Free=4});
-    Require(checkLow.Read(bins)==-1&&checkLow.Checks==3,"low load local regression");
+    Require(checkLow.Read(bins)==0&&checkLow.Checks==3&&checkLow.Dips==1,"low load local regression");
     var batches=new Adaptive();
     var sensors=new List<Sample>();
     for(int i=1;i<=8;i++)sensors.Add(new Sample{Tick=i*Stopwatch.Frequency,Hot=92,GameGpu=15,Free=4,Game=true});

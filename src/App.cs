@@ -102,7 +102,9 @@ partial class Desktop {
             YieldToMatch(s.Game&&!W.IsActive&&YieldGroup.InFront());
             VitalTick(s);
             if(pauses.Pending){
+                int before=pauses.ActiveCount;
                 var delta=pauses.Update(s.Game);
+                if(run!=null&&pauses.ActiveCount>before)run.Mark("background");
                 if(delta!=null){if(run!=null)run.Log(delta);PauseReceipt(delta);}
             }
             if(s.Game){
@@ -112,7 +114,7 @@ partial class Desktop {
                 if(recordPending&&capture==null){recordPending=false;_Record();}
             }else{
                 if(!absent.HasValue)absent=DateTime.UtcNow;
-                if(!autoHeld||(DateTime.UtcNow-absent.Value).TotalSeconds>=4)blockAuto=autoHeld=false;
+                if((DateTime.UtcNow-absent.Value).TotalSeconds>=4)blockAuto=false;
                 if(session.Active&&session.Seen&&(DateTime.UtcNow-absent.Value).TotalSeconds>=4)Restore();
             }
             if(finishing)return;
@@ -136,7 +138,7 @@ partial class Desktop {
     }
     System.Windows.Controls.Button burst,burstTune;
     bool extreme,wallpaperChecked;
-    const string ExtremeHint="采集前台帧时间，按本局负载调整后台与插电性能偏好。持续退化时自动恢复。";
+    const string ExtremeHint="采集前台帧时间，按本局负载调整后台与插电性能偏好。对局中保持开启，赛后核对影响。";
     void Extreme(){BeginUltimate();}
     string PauseWallpaper(){
         wallpaperChecked=true;
@@ -150,7 +152,9 @@ partial class Desktop {
         if(list.Count==0)return "没有可新增暂停的动态壁纸。";
         if(!Sensors.Running(Sensors.Game))return "游戏已退出，未暂停壁纸。";
         pauses.Queue(list);
+        int before=pauses.ActiveCount;
         var receipt=pauses.Update(true);
+        if(run!=null&&pauses.ActiveCount>before)run.Mark("background");
         PauseReceipt(receipt);
         return receipt;
     }
@@ -221,10 +225,11 @@ partial class Desktop {
             if(wasAwake)text="已解除防休眠请求。  "+text;
             if(log!=null&&log.Stopped&&!log.Warn)text+="  已停止测帧并核对临时策略。";
             if(log!=null){
-                if(!decisionShown)AddReceipt("未完成可比基线，未启动自适应性能调整。");
-                AddReceipt(log.Low.Detail);AddReceipt(ThreadMeter.Describe(log,englishUI));AddReceipt(Adaptive.Correlate(log.During,log.Trace));
+                receiptReview=log.Audit(englishUI);
+                if(!decisionShown)AddReceipt("未完成可比基线，无法核对帧率变化。");
+                AddReceipt(log.PacketSummary(englishUI));AddReceipt(PressureReport.Describe(log,englishUI));AddReceipt(log.Low.Detail);AddReceipt(ThreadMeter.Describe(log,englishUI));AddReceipt(Adaptive.Correlate(log.During,log.Trace));
             }
-            receiptState=(log!=null&&log.Coach.Reason!=""?"自动回滚":"专注结束")+
+            receiptState="专注结束"+
                 (Session.Pending||log!=null&&log.Warn?" · 撤销待核对":" · 恢复流程已完成");
             AddReceipt(receiptState+"\n"+text);receiptRevision++;
             notice.Text=text;Note(text);netResult.Text=batchResult.Text=text;
@@ -259,7 +264,7 @@ partial class Desktop {
             }catch(Exception ex){caution=true;gameReady.Text="报告写入失败   "+ex.Message;}
         }else gameReady.Text="已结束等待   ·   未检测到游戏";
         netResult.Text=log.Network();
-        lastLinkEvidence=log.Quiet&&log.Seen?netResult.Text:"";
+        lastLinkEvidence=log.Seen?log.Audit(englishUI)+"\n"+log.PacketSummary(englishUI)+"\n"+PressureReport.Describe(log,englishUI)+"\n"+netResult.Text:"";
         guardState.Text=log.Stopped?"本次应用监测已停止。":recovery;
         topUp.Text=topDown.Text="监测已结束";
         loadInfo.Text="";activity.Text=log.Seen?summary:"没有进行中的游戏";

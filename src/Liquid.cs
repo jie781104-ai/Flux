@@ -215,7 +215,7 @@ partial class Desktop {
                 {"hidden",selectHidden},{"pause",pauseSelectedBtn},{"resume",unpause},{"closeApps",clean},{"trial",startTrial},{"update",updateBtn}
             };
             var data=new {
-                decision=DecisionView(),hostActive=W.IsActive,matchStats,pacingWindow,localEvidence=study==previousTrace?lastLinkEvidence:"",reportRevision,sharing=ShareState(),quietMatch=QuietMatch,page,wirelessReport,testingWifi,wifiSuspect,wifiAuto,autoRecover,wifiComparison,canRejoin=Wireless.CanReconnect(wirelessReport),repairingWifi,repairResult,version=Updater.CurrentVersion,repo=Updater.GetRepo(),readOnly=ReadOnlyMode,fullscreen,admin=Session.Admin,ac=Power.AC,extreme,finishing,active=session.Active,netOnly,
+                decision=DecisionView(),hostActive=W.IsActive,matchStats,pacingWindow,localEvidence=study==previousTrace?lastLinkEvidence:"",reportRevision,sharing=ShareState(),stage=run==null?"":run.Stage(englishUI),quietMatch=QuietMatch,page,wirelessReport,testingWifi,wifiSuspect,wifiAuto,autoRecover,wifiComparison,canRejoin=Wireless.CanReconnect(wirelessReport),repairingWifi,repairResult,version=Updater.CurrentVersion,repo=Updater.GetRepo(),readOnly=ReadOnlyMode,fullscreen,admin=Session.Admin,ac=Power.AC,extreme,finishing,active=session.Active,netOnly,
                 incomplete=session.Incomplete||(run!=null&&guardState.Text.Contains("无法")), guardGranted=run!=null&&run.Authorized, guardFailed=run!=null&&(run.Warn||run.Stopped),
                 elapsed=run==null?0:Math.Max(0,(int)(DateTime.Now-run.Start).TotalSeconds),
                 clockMs=now.Tick*1000.0/System.Diagnostics.Stopwatch.Frequency,

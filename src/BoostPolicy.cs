@@ -9,7 +9,7 @@ namespace Flux {
 sealed class CpuBoost {
     Guid plan;
     readonly Dictionary<int,int> saved=new Dictionary<int,int>();
-    public bool HasSnapshot{get{return saved.Count>0;}}
+    public bool Verified{get;private set;}
     public string Apply(){
         if(!Power.AC)return "未接电，保留处理器电源设置";
         plan=Power.Plan();
@@ -27,10 +27,10 @@ sealed class CpuBoost {
             }
             Session.Save("Cpu"+i,plan+"|"+old);
             saved[i]=old;
-            if(Power.WriteCpu(plan,i,aim))result.Add(label+" "+old+" → "+aim);
+            if(Power.WriteCpu(plan,i,aim)){Verified=true;result.Add(label+" "+old+" → "+aim);}
             else result.Add(label+"未写入或未验证");
         }
-        if(saved.Count>0&&Power.Plan()==plan&&!Power.Switch(plan))result.Add("计划刷新未确认");
+        if(saved.Count>0&&(Power.Plan()!=plan||!Power.Switch(plan))){Verified=false;result.Add("计划刷新未确认");}
         return String.Join("  ·  ",result);
     }
     public bool Reset(){
@@ -67,6 +67,16 @@ sealed class GameQos {
     readonly HashSet<string> tightened=new HashSet<string>();
     readonly Dictionary<string,int> steady=new Dictionary<string,int>(),quiet=new Dictionary<string,int>();
     readonly HashSet<string> pinned=new HashSet<string>();
+    readonly Dictionary<string,long> rates=new Dictionary<string,long>();
+    readonly Dictionary<string,double> demand=new Dictionary<string,double>();
+    readonly Dictionary<string,int> rest=new Dictionary<string,int>();
+    public static long TargetRate(double up){
+        // Measured Mbps, conservative starting cap. Changes are verified against ActiveStore.
+        return (long)(Math.Max(.512,Math.Min(4.0,up*.60))*1000000);
+    }
+    public string Rate(int i){
+        long bps;return rates.TryGetValue(Allowed[i],out bps)?(bps/1e6).ToString("0.###")+" Mbps":"—";
+    }
     public void Pin(int i){pinned.Add(Allowed[i]);}
     // Changes are serialized with Apply by the helper. Hold an explicit user limit.
     public int Relax(List<Flow> rows,bool calm,out bool release){
@@ -78,7 +88,7 @@ sealed class GameQos {
             n=steady[name]=calm?n+1:0;
             z=quiet[name]=calm&&(row==null||row.Up<.12)?z+1:0;
             if(n>=18&&tightened.Contains(name))return Array.IndexOf(Allowed,name);
-            if(n>=30&&z>=15){release=true;return Array.IndexOf(Allowed,name);}
+            if(n>=45||n>=30&&z>=15){release=true;return Array.IndexOf(Allowed,name);}
         }
         return -1;
     }
@@ -89,10 +99,12 @@ sealed class GameQos {
         try{
             if(release){
                 ok=Remove(name,key);
-                if(ok){Applied.Remove(name);attempted.Remove(name);windows.Remove(name);}
+                if(ok){Applied.Remove(name);attempted.Remove(name);windows.Remove(name);rest[name]=30;rates.Remove(name);}
             }else{
                 var opt=Options(key);
-                ok=UploadLimit.Policy("Set-NetQosPolicy"+opt+" -Confirm:$false -ThrottleRateActionBitsPerSecond 1000000 | Out-Null; $r=Get-NetQosPolicy"+opt+"; if(!$r -or $r.ThrottleRateAction -ne 1000000){exit 1}");
+                long next=Math.Min(4000000,Math.Max(1000000,rates[name]*2));
+                ok=UploadLimit.Policy("Set-NetQosPolicy"+opt+" -Confirm:$false -ThrottleRateActionBitsPerSecond "+next+" | Out-Null; $r=Get-NetQosPolicy"+opt+"; if(!$r -or $r.ThrottleRateAction -ne "+next+"){exit 1}");
+                if(ok)rates[name]=next;
             }
         }catch{}
         if(ok){tightened.Remove(name);steady[name]=quiet[name]=0;}
@@ -103,6 +115,7 @@ sealed class GameQos {
         int match=-1;double high=0;
         for(int i=0;i<Allowed.Length;i++){
             var name=Allowed[i];
+            int wait;if(rest.TryGetValue(name,out wait)&&wait>0){rest[name]=wait-1;continue;}
             if(pinned.Contains(name)||name=="chrome"||name=="msedge"||tightened.Contains(name))continue;
             if(attempted.Contains(name)&&(!loss||!Applied.Contains(name)))continue;
             Queue<double> q;
@@ -112,7 +125,7 @@ sealed class GameQos {
             if(q.Count>4)q.Dequeue();
             // Volume alone is not congestion. Never start a policy process solely for a busy download.
             if(loss&&q.Count==4&&q.Count(v=>v>.2)>=2&&q.Average()>=.75&&q.Average()>high){
-                match=i;high=q.Average();
+                match=i;high=q.Average();demand[name]=high;
             }
         }
         return match;
@@ -122,18 +135,19 @@ sealed class GameQos {
         string app=Allowed[i];
         bool first=attempted.Add(app);
         if(!first&&(!loss||!Applied.Contains(app)))return false;
-        if(loss&&!tightened.Add(app))return false;
+        if(!first&&!tightened.Add(app))return false;
         steady[app]=quiet[app]=0;
         if(first)policies[app]="FluxGame-"+Guid.NewGuid().ToString("N");
         string key=policies[app];
-        string rate=loss?"512000":"1000000";
+        double measured;long rate=first?(loss&&demand.TryGetValue(app,out measured)?TargetRate(measured):1000000):Math.Max(512000,rates[app]/2);
+        if(!first&&rate>=rates[app])return false;
         bool good=false;
         try{
             var options=Options(key);
             string cmd=first?"New-NetQosPolicy"+options+" -AppPathNameMatchCondition '"+app+".exe'":"Set-NetQosPolicy"+options+" -Confirm:$false";
             good=UploadLimit.Policy(cmd+" -ThrottleRateActionBitsPerSecond "+rate+" | Out-Null; $r=Get-NetQosPolicy"+options+"; if(!$r -or $r.ThrottleRateAction -ne "+rate+"){exit 1}");
         }catch{}
-        if(good){if(first)Applied.Add(app);}
+        if(good){if(first)Applied.Add(app);rates[app]=rate;windows.Remove(app);rest[app]=8;}
         else{Failed.Add(app);if(first)Remove(app,key);}
         return good;
     }

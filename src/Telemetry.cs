@@ -24,6 +24,7 @@ class Sample {
     public int Thermal=-1,Signal;
     public double GameGpu=-1;
     public ThreadWindow Work;
+    public MatchMark Scene;
     public string Adapter3D="";
     public string Link {get{return Id+"|"+Gateway+"|"+Target;}}
 }
@@ -190,6 +191,7 @@ class Sensors {
         }
     }
     string prevNic=""; int strength;DateTime radioAt;
+    readonly MatchReader matchReader=new MatchReader();
     readonly ThreadMeter gameThreads=new ThreadMeter();
     public async Task<Sample> Read(string target,bool quietOnGame=false,bool profile=false){
         var s=new Sample{Target=target};
@@ -201,7 +203,8 @@ class Sensors {
         Memory m=new Memory{Size=(uint)Marshal.SizeOf(typeof(Memory))};
         if(GlobalMemoryStatusEx(ref m)){s.Total=m.Physical/1073741824.0;s.Free=m.Free/1073741824.0;s.Mem=100*(1-s.Free/s.Total);}
         int pid=GamePid();s.Game=pid>0;
-        s.Work=gameThreads.Read(profile?pid:0);
+        s.Scene=matchReader.Read(pid,s.Tick);
+        s.Work=gameThreads.Read(profile&&s.Scene!=null&&s.Scene.Ready?pid:0);
         // Detect an automatic quiet start before launching even the first three probes.
         if(quietOnGame&&s.Game){target="";s.Target="";}
         try {

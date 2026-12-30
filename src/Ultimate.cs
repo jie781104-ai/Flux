@@ -90,12 +90,10 @@ partial class Desktop {
         if("CQYEN".IndexOf(msg[0])>=0)AddReceipt(body);
         switch(msg[0]){
             case 'A':log.Authorized=true;guardState.Text=body;break;
-            case 'T':log.Coach.Changed=true;return;
-            case 'L':log.Coach.Policy=body=="1";return;
+            case 'T':if(!finishing)log.Mark(body);return;
             case 'C':loadInfo.Text=body;notice.Text+="\n"+body;break;
             case 'S':
                 log.Source=body;
-                if(body.Contains("帧率采样已停止")&&(log.Coach.Changed||log.Low.Watching)&&!finishing&&log.Coach.Trip("测帧中断，无法继续验证"))RollBack(log);
                 break;
             case 'N':
                 guardState.Text=log.LastNet=body;
@@ -125,13 +123,15 @@ partial class Desktop {
                 if(us==null)return;
                 var match=log.During.FindLast(x=>x.Tick<=tick+Stopwatch.Frequency/2);
                 if(match!=null&&tick-match.Tick>Stopwatch.Frequency*2)match=null;
-                log.Trace.Push(us,tick,log.During,false,parts[2],match);
-                if(!finishing&&(trial==null||log.Coach.Changed||log.Low.Watching)&&!autoHeld)Adapt(log,us,tick,match);
-                if(trial!=null&&profile>0&&tick>trialStart&&tick-(long)(us.Sum(v=>(long)v)*Stopwatch.Frequency/1e6)>=trialStart){
+                long span=0;foreach(int v in us)span+=v;
+                if(!log.Accept(match,tick,span))return;
+                log.SceneTrace.Push(us,tick,log.During,false,parts[2],match);
+                if(!finishing&&trial==null)Adapt(log,us,tick,match);
+                if(trial!=null&&profile>0&&log.Practice&&tick>trialStart&&tick-(long)(us.Sum(v=>(long)v)*Stopwatch.Frequency/1e6)>=trialStart){
                     trial.Push(us,tick,log.During,true,parts[2]);
                     if(trial.Complete){trial.Hint=GameLoad.Explain(log.During.Where(x=>x.Tick>=trialStart));FinishTrial(trial);}
                 }
-                log.Source="前台已采集 "+(int)(log.Frames.Duration/1e6)+" 秒";
+                log.Source=log.Stage(false)+" "+(int)(log.SceneTrace.Stat.Duration/1e6)+" 秒";
                 return;
             default:return;
         }
@@ -172,7 +172,7 @@ partial class Desktop {
     static bool CleanExit(PlayLog log,int result,bool playing){
         return result==0&&log.Authorized&&log.Stopped&&log.Seen&&!playing;
     }
-    bool QuietMatch {get{return autoHeld||(extreme&&run!=null&&run.Quiet);}}
+    bool QuietMatch {get{return (extreme&&run!=null&&run.Quiet);}}
     async void StartGuard(PlayLog log){
 #if QA
         if(skipGuard){log.Warn=true;return;}
@@ -189,7 +189,6 @@ partial class Desktop {
         var reason=result==1223?"未获管理员授权":"管理员监测已停止（"+result+"）";
         guardState.Text=reason;netGuard.Text=log.Quiet?"仍保留网络对照，不主动探测。":"保留整机网络探测，未启用自动限速。";
         log.Log(reason);AddReceipt(reason);receiptRevision++;UpdateSummary();
-        if((log.Coach.Changed||log.Coach.Policy||log.Low.Watching)&&log.Coach.Trip("监测中断，无法继续验证"))RollBack(log);
         Tell("基础性能设置仍生效",reason+"。应用流量、自动限速、处理器增强和自动测帧不可用。",true);
     }
     void SetBusy(bool active){
@@ -211,7 +210,7 @@ partial class Desktop {
             feedbackPrompt="future";
         }
         CancelPendingReport();
-        eligibleSession=IsAutomatic();autoHeld=false;
+        eligibleSession=IsAutomatic();
         var s=samples.LastOrDefault();
         recordPending=reviewing=netOnly=blockAuto=manualResume=false;
         ResetComparison();lastLinkEvidence="";extreme=true;wallpaperChecked=false;
@@ -223,10 +222,6 @@ partial class Desktop {
         var settings=session.Start(false,false,false,false,playing);
         settings+="\n保留原有电源方案、无线策略、游戏优先级、时钟、PCIe、游戏模式与录制设置。";
         settings+="\n先采集本局基线，再按负载决定是否介入。";
-        if(report!=null&&report.Seconds>=10&&report.Low>0&&report.Fps>0){
-            log.Reference=report.Peak>=0?"最近一次手动采样":"上一局";
-            log.ReferenceFps=report.Fps;log.ReferenceLow=report.Low;
-        }
         report=null;recent.Clear();EstimateUI();
         if(log.Quiet)settings+="\n网络对照中，不探测公网、不调整无线策略或应用限速。";
         else settings+="\n使用网络探测，保留现有无线配置。";
@@ -284,10 +279,11 @@ partial class Desktop {
 #if QA
             pending=pending.Where(m=>m.Name=="FluxWindowFixture").ToList();
 #endif
-            if(!manualResume&&pending.Count>0&&log.Coach.Armed&&log.Coach.Reason==""&&Sensors.Running(Sensors.Game)&&!YieldGroup.InFront()){
+            if(log.Live&&!manualResume&&Power.AC&&!log.Warn&&trial==null&&pending.Count>0&&log.Coach.Armed&&Sensors.Running(Sensors.Game)&&!YieldGroup.InFront()){
                 pauses.Queue(pending);
-                log.Coach.Changed=true;
+                int before=pauses.ActiveCount;
                 var detail=pauses.Update(true);
+                if(pauses.ActiveCount>before)log.Mark("background");
                 if(detail!=null){log.Log(detail);PauseReceipt(detail);}
             }
             activity.Text=desc+(pauses.Pending?"   ·   已有后台暂停或预约":"");
@@ -301,14 +297,30 @@ partial class Desktop {
         if(run==null||finishing)return;
         if(!String.IsNullOrWhiteSpace(hw.Video)){run.Device=hw.Cpu+"  ·  "+hw.Gpu+"  ·  "+hw.Memory;run.Screen=hw.Video;}
 
+        int previousScene=run.SceneId;
+        bool hadMatch=previousScene>=0&&previousScene==run.LastMatch;
+        if(run.SetScene(s.Scene)){
+            if(hadMatch&&s.Scene!=null&&previousScene!=run.SceneId){
+                string summary=run.Audit(englishUI,previousScene);
+                run.Log(summary);receiptReview=summary;AddReceipt(summary);receiptRevision++;
+            }
+            if(guard!=null)guard.SetLive(run.Live);
+            run.Log(run.Stage(false));pressureOn=false;
+            if(guard!=null)guard.Pressure(false);
+        }
         if(s.Game){
             if(!run.Seen){run.Seen=true;checkNext=DateTime.UtcNow;}
             run.During.Add(s);
-            if(run.Coach.Observe(s,Power.AC,run.Quiet)){RollBack(run);return;}
             if(run.Quiet){
                 run.passive.Observe(s);
-            }else CheckPressure(s);
-            if(DateTime.UtcNow>=checkNext&&!inspecting&&!YieldGroup.InFront()){
+            }else if(run.Live)CheckPressure(s);
+            if(run.Live&&!manualResume&&!run.Warn&&s.Thermal!=1&&guard!=null&&run.Authorized&&trial==null&&s.Work!=null&&s.Work.Other[1]>=18&&
+                run.During.Count>=2&&Power.AC){
+                var last=run.During[run.During.Count-2];
+                if(last.Scene!=null&&s.Scene.Id==last.Scene.Id&&last.Work!=null&&last.Work.Other[1]>=18&&YieldGroup.InFront())
+                    guard.RequestYield();
+            }
+            if(run.Live&&DateTime.UtcNow>=checkNext&&!inspecting&&!YieldGroup.InFront()){
                 checkNext=DateTime.UtcNow.AddSeconds(30);
                 AutoInspect(run,false);
             }
@@ -316,9 +328,13 @@ partial class Desktop {
         if(W.IsActive)UpdateSummary();
     }
     void CheckPressure(Sample s){
-        int n=Math.Min(89,samples.Count);
+        int n=Math.Min(89,run.During.Count-1);
         var slice=new List<Sample>(n+1);
-        for(int j=samples.Count-n;j<samples.Count;j++)slice.Add(samples[j]);
+        for(int j=run.During.Count-2;j>=run.During.Count-1-n;j--){
+            var h=run.During[j];if(h.Scene==null||!h.Scene.Ready||h.Scene.Id!=run.SceneId)break;
+            slice.Add(h);
+        }
+        slice.Reverse();
         slice.Add(s);
         var health=new LinkWatch(slice);
         if(health.Spikes>0||health.Jitter>=9)run.HighDelaySamples++;

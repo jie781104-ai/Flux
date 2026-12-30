@@ -1,3 +1,4 @@
+import {WheelTest} from './wheel'
 import {Fight,FeedbackBox,FirstShare,MatchTag} from './field'
 import {useDeferredValue,useRef,useState,useEffect,useLayoutEffect,useMemo} from 'react'
 import {createRoot} from 'react-dom/client'
@@ -21,8 +22,8 @@ function toTheme(pref){return pref==='system'?(mode.matches?'dark':'light'):pref
 const navIcons=[House,Radio,ScanLine,ChartNoAxesCombined]
 const navZh=['概览','网络','体检','回放']
 const navEn=['Overview','Network','Checkup','Replay']
-const nameMapZh={wireless:'无线检测',focus:'游戏专注',device:'本机状态',settings:'设置',probe:'网络工具',ranking:'应用流量',about:'关于 Flux',trial:'校准与对比',background:'后台应用',plan:'优化预览',system:'系统与显示',capture:'帧率采样'}
-const nameMapEn={wireless:'Wi-Fi Check',focus:'Game Focus',device:'Hardware Status',settings:'Settings',probe:'Network Tools',ranking:'App Traffic',about:'About Flux',trial:'Calibration & A/B',background:'Background Apps',plan:'Optimization Plan',system:'System & Display',capture:'FPS Capture'}
+const nameMapZh={wheel:'滚轮复测',wireless:'无线检测',focus:'游戏专注',device:'本机状态',settings:'设置',probe:'网络工具',ranking:'应用流量',about:'关于 Flux',trial:'校准与对比',background:'后台应用',plan:'优化预览',system:'系统与显示',capture:'帧率采样'}
+const nameMapEn={wheel:'Scroll Wheel Test',wireless:'Wi-Fi Check',focus:'Game Focus',device:'Hardware Status',settings:'Settings',probe:'Network Tools',ranking:'App Traffic',about:'About Flux',trial:'Calibration & A/B',background:'Background Apps',plan:'Optimization Plan',system:'System & Display',capture:'FPS Capture'}
 const choiceItems=names=>names.map((label,i)=>({value:String(i),label}))
 function Segment({labels,index,onChange,name}){
  return <SegmentedControl items={choiceItems(labels)} value={String(index)} onValueChange={s=>onChange(Number(s))} aria-label={name}/>
@@ -271,13 +272,13 @@ function FocusAction({d,commit,en}){
  const reason=en
   ?(d.pending?'Please restore previous temporary settings first.':d.finishing?'Status updates automatically once settings are restored.':running?
     (d.guardFailed?'Admin helper unavailable. Adaptive frame tuning is paused.':!d.guardGranted?'Waiting for Windows approval to measure frames.':d.incomplete?'Some settings could not be applied; check details below.':'Auto-restores after exiting the game, or stop manually anytime.'):
-    d.testing?'Finish calibration first.':d.recording?'Stop manual capture first.':'Measures foreground frame times first. Sustained regressions trigger a rollback. Requires UAC.')
+    d.testing?'Finish calibration first.':d.recording?'Stop manual capture first.':'Measures ready maps and reviews impact after play. Requires UAC.')
   :(d.pending?'请先恢复上次的临时设置。':d.finishing?'还原系统设置后会自动更新状态。':running?
     (d.guardFailed?'测帧不可用，已暂停按帧率调优。':!d.guardGranted?'基础设置已应用，请在 Windows 中完成授权。':d.incomplete?'部分设置未应用，请查看专注详情。':'退游后自动恢复，也可以随时手动结束。'):
-    d.testing?'请先结束校准。':d.recording?'请先结束手动采样。':'先测本局前台帧时间，按需调整。持续退化时自动恢复。测帧需要 Windows 授权。')
+    d.testing?'请先结束校准。':d.recording?'请先结束手动采样。':'地图就绪后按需调整，赛后核对影响。测帧需要 Windows 授权。')
  return <section className="focusAction" data-state={raw}>
   <div className="between"><h3><Zap fill="currentColor"/>{en?'Extreme Mode':'极限模式'}</h3><span role="status" className="modeState">{state}</span></div>
-  <p>{reason}</p>
+  <p>{reason}{running&&d.stage&&<><br/>{d.stage}</>}</p>
   {running&&<b className="timerValue">{(en?'Active　':'已运行　')+duration}</b>}
   <Button size="lg" variant="filled" icon={ending?<RefreshCw/>:<Zap fill="currentColor"/>}
      loading={d.finishing} disabled={d.finishing||!ending&&(d.testing||d.recording||d.disabled.includes('extreme'))}
@@ -290,6 +291,7 @@ function FocusAction({d,commit,en}){
 function Panel({id,d,open,ask,pref,change,lang,changeLang,commit,tone,selectTone,lines,toggleLines}){
  const en=lang==='en'
  const o=(id,title,detail)=><Toggle {...{id,d,title,detail}}/>
+ if(id==='wheel')return <WheelTest en={en}/>
  if(id==='receipt'&&d.decision)return <section className="runReceipt" aria-live="polite">
   <div className="receiptHeadline"><Activity size={20}/><strong>{d.decision.state}</strong></div>
   {d.decision.metrics&&<p>{d.decision.metrics}</p>}
@@ -317,6 +319,7 @@ function Panel({id,d,open,ask,pref,change,lang,changeLang,commit,tone,selectTone
   <div className="actions"><Cmd d={d} id="gpu">{en?'Graphics Settings':'图形设置'}</Cmd><Cmd d={d} id="display">{en?'Advanced Display':'高级显示'}</Cmd></div></>
  if(id==='wireless')return <Diagnostics d={d} en={en}/>
  if(id==='settings')return <>
+  <Line title={en?'Scroll Wheel Test':'滚轮复测'} detail={en?'Check for unintended direction changes.':'检查切枪时可能出现的滚轮反向信号。'}><Button onClick={e=>open('wheel',e)}>{en?'Test':'测试'}</Button></Line>
   <Palette tone={tone} select={selectTone} en={en}/>
   <Line title={en?'Glass contours':'背景流线'}><Switch aria-label={en?'Glass contours':'背景流线'} checked={lines} onCheckedChange={toggleLines}/></Line>
   <Line title={en?'Language':'语言'} detail={en?'Switch interface language between Chinese and English':'即时切换中文与英文界面'}><Segment labels={['中文','English']} index={en?1:0} onChange={i=>changeLang(i?'en':'zh')} name={en?'Language':'语言'}/></Line>
@@ -327,7 +330,7 @@ function Panel({id,d,open,ask,pref,change,lang,changeLang,commit,tone,selectTone
   {d.sharing?.endpoint&&!d.sharing.undecided&&<Line title={en?'Automatic match feedback':'赛后自动反馈'} detail={d.sharing.automatic?(en?'On · Turn off to cancel pending summaries.':'已开启 · 关闭后取消待发送的摘要。'):(en?'Off · Stays off until you choose to re-enable.':'已关闭 · 开启极限模式也不会重新打开。')}><Switch aria-label={en?'Automatic match feedback':'赛后自动反馈'} checked={d.sharing.automatic} disabled={d.readOnly} onCheckedChange={v=>{if(!v)send('share:{"action":"disable"}');else ask('enableFeedback')}}/></Line>}
   <FeedbackBox d={d} en={en} send={send}/>
   <Line title={en?'Restore Snapshot':'恢复快照'} detail={d.pending?(en?'Pending temporary settings detected.':'检测到待恢复的设置。'):d.active?(en?'End active session and revert temporary tweaks.':'结束当前会话并还原临时设置。'):(en?'No pending temporary changes.':'当前没有待恢复的更改。')}><Cmd d={d} id="restore" disabled={!d.active&&!d.pending}>{en?'Restore Now':'立即恢复'}</Cmd></Line>
-  <p>Flux Liquid {d.version||'10.1.1'}　·　Windows x64　·　Glisse</p></>
+  <p>Flux Liquid {d.version||'10.2.0'}　·　Windows x64　·　Glisse</p></>
  if(id==='ranking')return <><Line title={en?'Live Upload':'实时上传'} detail={d.topUp||(en?'Start Extreme Mode to inspect app flows.':'等待极限模式开始采样。')}/><Line title={en?'Live Download':'实时下载'} detail={d.topDown||(en?'Start Extreme Mode to inspect app flows.':'等待极限模式开始采样。')}/><p>{d.guard} {d.policy}</p><Line title={en?'NIC Download':'网卡下载'} detail={d.down}/><Line title={en?'NIC Upload':'网卡上传'} detail={d.up}/></>
  if(id==='probe')return <Probe d={d} en={en}/>
  if(id==='trial')return <>
@@ -341,13 +344,13 @@ function Panel({id,d,open,ask,pref,change,lang,changeLang,commit,tone,selectTone
 }
 const promptsZh={
  enableFeedback:['重新开启赛后自动反馈？','从下次极限模式起，退游后经 Cloudflare 向 Flux 维护者发送版本、硬件与驱动、显示参数、帧率、卡顿和网络探测摘要。保留 30 天，可随时关闭或在原电脑撤回。'],
- extreme:['开启极限模式？','根据前台帧时间检查后台负载与插电性能偏好。持续退化时自动结束并恢复本次临时调整。'],
+ extreme:['开启极限模式？','在本机读取游戏日志中的地图状态与入站统计。赛后核对影响，退游或手动结束时恢复临时设置。'],
  network:['应用网络优化？','按当前设置调整插电无线策略，并在样本充足时比较前后 30 秒表现。'],
  memory:['整理内存？','将压缩后台进程工作集，重新使用应用时可能需要重新载入数据。']
 }
 const promptsEn={
  enableFeedback:['Enable automatic reports again?','After future Extreme sessions Flux will send its version, hardware, driver, display, frame, stutter and network summaries via Cloudflare to the maintainer. Reports expire after 30 days. Disable or withdraw on this PC.'],
- extreme:['Start Extreme Mode?','Checks background load and AC preferences using foreground frame times. Sustained regressions end the session and restore temporary changes.'],
+ extreme:['Start Extreme Mode?','Reads map state and inbound totals locally. Reviews impact after play and restores temporary changes when you end the session or exit the game.'],
  network:['Optimize Network?','Applies maximum AC Wi-Fi performance policy and compares 30-second latency before and after when sufficient samples exist.'],
  memory:['Purge Physical RAM?','Trims background process working sets to reclaim free memory immediately.']
 }

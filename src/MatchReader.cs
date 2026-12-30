@@ -1,0 +1,133 @@
+using System;
+using System.Text;
+using System.IO;
+using System.Diagnostics;
+using System.Globalization;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace Flux {
+// Only derived phase flags and inbound counters leave the reader. No log text,
+// map name, URL, account identifier or key events are added to feedback.
+sealed class MatchMark {
+    public int Id;
+    public long From;
+    public bool Ready,Practice;
+    public long Inbound,Lost,Order;
+    public int Connections;
+    public bool Includes(long end,long us){
+        return Ready&&us>0&&end-(long)(us*(Stopwatch.Frequency/1e6))>=From;
+    }
+}
+sealed class MatchReader {
+    internal static readonly string FileName=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"VALORANT","Saved","Logs","ShooterGame.log");
+    readonly byte[] block=new byte[32768];
+    readonly StringBuilder line=new StringBuilder(256);
+    long offset,from,total,lost,order,pending=-1,dropped=-1;
+    int pid,epoch,connections;
+    bool ready,practice,inStats,hasMatch,discard;
+    DateTime born,created;
+    string map="";
+    void ResetPhase(){
+        ready=practice=inStats=hasMatch=false;
+        from=0;map="";epoch++;
+        offset=0;line.Clear();discard=false;
+        total=lost=order=connections=0;pending=dropped=-1;
+    }
+    static bool Has(string text,string marker){return text.IndexOf(marker,StringComparison.Ordinal)>=0;}
+    internal void Parse(string text,long tick,DateTime minUtc,DateTime now){
+        if(text.Length==0)return;
+        if(text[0]=='['){
+            inStats=false;
+            bool update=Has(text,"LogMapLoadModel: Update:");
+            bool pause=Has(text,"::OnRoundEnded");
+            bool stats=Has(text,"LogAresNetDriver: Printing NetDriver Stats");
+            if(!update&&!pause&&!stats)return;
+            DateTime time;
+            if(text.Length<25||!DateTime.TryParseExact(text.Substring(1,23),"yyyy.MM.dd-HH.mm.ss:fff",CultureInfo.InvariantCulture,DateTimeStyles.AssumeUniversal|DateTimeStyles.AdjustToUniversal,out time)||time<minUtc||time>now.AddSeconds(5))return;
+            if(stats){
+                inStats=hasMatch&&!practice;pending=dropped=-1;hasMatch=false;
+                if(ready){ready=false;epoch++;}
+                return;
+            }
+            if(pause&&ready){from=tick+3L*Stopwatch.Frequency;return;}
+            if(!update)return;
+            int a=text.IndexOf("[Map Name: ",StringComparison.Ordinal);
+            int b=a<0?-1:text.IndexOf(" |",a+11,StringComparison.Ordinal);
+            string name=b>a+11&&b-a<90?text.Substring(a+11,b-a-11):"";
+            bool range=name.StartsWith("Range",StringComparison.OrdinalIgnoreCase);
+            bool live=name.Length>0&&name!="Init"&&!name.StartsWith("MainMenu")&&!name.StartsWith("CharacterSelect")&&
+                Has(text,"[Local World: TRUE |")&&Has(text,"[Match Setup: TRUE |")&&Has(text,"[Map Ready: TRUE |")&&Has(text,"[Map Complete: FALSE |");
+            if(map!=name||ready!=live){
+                if(map!=name)hasMatch=false;
+                epoch++;ready=live;map=name;practice=range;
+                from=tick+5L*Stopwatch.Frequency;
+            }
+            if(live)hasMatch=true;
+            return;
+        }
+        if(!inStats)return;
+        int colon=text.IndexOf(':');
+        if(colon<=0||colon>40)return;
+        string key=text.Substring(0,colon).Trim(' ','-','>','\t');
+        int start=colon+1;
+        while(start<text.Length&&text[start]==' ')start++;
+        int stop=start;
+        while(stop<text.Length&&Char.IsDigit(text[stop]))stop++;
+        long n;
+        if(!long.TryParse(text.Substring(start,stop-start),out n)||n<0||n>1000000000)return;
+        if(key=="InTotalPackets")pending=n;
+        if(key=="InTotalPacketsLost")dropped=n;
+        if(key=="InOutOfOrderPackets"){
+            if(pending>0&&dropped>=0&&dropped<=pending&&n<=pending){
+                total+=pending;lost+=dropped;order+=n;connections++;
+            }
+            inStats=false;
+        }
+    }
+    internal MatchMark Snapshot(long tick){
+        return new MatchMark{Id=epoch,Ready=ready&&tick>=from,Practice=practice,From=from,Inbound=total,Lost=lost,Order=order,Connections=connections};
+    }
+    public MatchMark Read(int current,long tick){
+        if(current==0&&pid==0)return null;
+        try{
+            if(current>0&&current!=pid){
+                ResetPhase();pid=current;created=DateTime.MinValue;
+                born=DateTime.UtcNow.AddSeconds(-2);
+                try{using(var p=Process.GetProcessById(pid))born=p.StartTime.ToUniversalTime().AddSeconds(-3);}catch{}
+            }
+            var info=new FileInfo(FileName);
+            if(!info.Exists){ResetPhase();return null;}
+            if(info.CreationTimeUtc!=created||info.Length<offset){
+                ResetPhase();created=info.CreationTimeUtc;
+            }
+            if(info.Length!=offset){
+                using(var f=File.Open(FileName,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete)){
+                    long end=f.Length;
+                    if(end-offset>8388608){ResetPhase();offset=end-8388608;discard=true;}
+                    f.Position=offset;
+                    DateTime now=DateTime.UtcNow;
+                    while(offset<end){
+                        int n=f.Read(block,0,(int)Math.Min(end-offset,block.Length));
+                        if(n<=0)throw new EndOfStreamException();
+                        for(int i=0;i<n;i++){
+                            char ch=(char)block[i];
+                            if(ch=='\n'){
+                                if(!discard)Parse(line.ToString(),tick,born,now);
+                                line.Clear();discard=false;
+                            }else if(ch!='\r'&&!discard){
+                                if(line.Length<1024)line.Append(ch);
+                                else discard=true;
+                            }
+                        }
+                        offset+=n;
+                    }
+                }
+            }
+            if(current==0)ready=false;
+            return Snapshot(tick);
+        }catch{ResetPhase();return null;}
+        finally{if(current==0)pid=0;}
+    }
+}
+}

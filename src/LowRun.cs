@@ -10,7 +10,7 @@ sealed class LowRun {
     int next,previous=-2,length,strikes,cooldown;
     double reference,slowRate;
     bool precedingDip;
-    public int Reviews;
+    public int Reviews,Dips;
     public bool RecentReview{get{return cooldown>0&&previous>=cooldown-60&&previous<=cooldown-43;}}
     readonly Queue<Second> segment=new Queue<Second>();
     public int Longest,Start,Checks;
@@ -18,6 +18,10 @@ sealed class LowRun {
     double sum;
     public bool Watching;
     public string Detail {get{return Longest<8?"":String.Format("持续低帧 · 第 {0} 秒起 {1} 秒 · 均值 {2:0.0} FPS · 段内复查 {3} 次",Start+1,Longest,Mean,Checks);}}
+    public void SceneBoundary(int start){
+        next=start;previous=-2;length=strikes=cooldown=0;precedingDip=Watching=false;
+        segment.Clear();sum=0;
+    }
     public int Read(List<Second> bins){
         int action=0;
         while(next+1<bins.Count){
@@ -45,14 +49,16 @@ sealed class LowRun {
             // load before any action. A frame-rate dip alone cannot change a process.
             bool dip=group.Count(x=>x.Rate>=100&&x.Rate<200)>=4&&group.Sum(x=>x.Slow)>=8&&
                 group.Any(x=>x.Rate<180)&&(spikes>0||group.Sum(x=>x.Slow)>=16);
-            bool repeated=dip&&precedingDip;
-            precedingDip=dip;
+            // Also catch a short cluster of genuinely long frames on fast monitors.
+            bool cluster=spikes>=3&&group.Count(x=>x.Severe>0)>=2&&group.Count(x=>x.Thermal==1)==0;
+            bool repeated=(dip||cluster)&&precedingDip;
+            precedingDip=dip||cluster;
             if(Watching){
                 Checks++;
                 bool worse=fps<reference*.86&&spikes>=slowRate+2;
                 strikes=worse?strikes+1:0;
-                if(strikes>=3)return -1;
-            }else if((repeated||length>=16)&&s.Index>=cooldown&&group.Sum(x=>x.Slow)>=8){
+                if(strikes==3)Dips++;
+            }else if((repeated||length>=16)&&s.Index>=cooldown&&(cluster||group.Sum(x=>x.Slow)>=8)){
                 reference=fps;slowRate=spikes;cooldown=s.Index+60;
                 action=1;Reviews++;
             }
@@ -66,6 +72,7 @@ partial class Desktop {
         if(checkingClients||manualResume||!Power.AC||!YieldGroup.InFront()||guard==null||!log.Authorized)return;
         guard.RequestYield();
         if(allowSync.IsChecked!=true)return;
+        int scene=log.SceneId;
         checkingClients=true;
         try{
             var pending=await System.Threading.Tasks.Task.Run(()=>{
@@ -86,7 +93,7 @@ partial class Desktop {
                 }catch{}
                 return hot;
             });
-            if(log!=run||finishing||autoHeld||manualResume||closing||trial!=null||!Power.AC||
+            if(log!=run||!log.Live||log.SceneId!=scene||finishing||manualResume||closing||trial!=null||!Power.AC||
                 allowSync.IsChecked!=true||!YieldGroup.InFront()||!Sensors.Running(Sensors.Game))return;
             pending.RemoveAll(m=>pauses.Has(m.Id));
             if(pending.Count==0)return;
@@ -95,7 +102,7 @@ partial class Desktop {
             var receipt=pauses.Update(true);
             if(receipt!=null){PauseReceipt(receipt);log.Log(receipt);}
             if(pauses.ActiveCount>before){
-                log.Low.Watching=true;log.Coach.Changed=true;
+                log.Low.Watching=true;log.Mark("background");
                 AddReceipt("低帧期间检测到高占用同步客户端，开始段内复查。");receiptRevision++;
             }
         }catch(Exception ex){if(log==run)log.Log("同步负载核对未完成 "+ex.Message);}

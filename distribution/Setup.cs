@@ -17,9 +17,9 @@ using Microsoft.Win32;
 using Path=System.IO.Path;
 [assembly:AssemblyTitle("Flux Setup")]
 [assembly:AssemblyProduct("Flux")]
-[assembly:AssemblyFileVersion("10.1.1.0")]
+[assembly:AssemblyFileVersion("10.2.0.0")]
 class Setup{
- const string Version="10.1.1";
+ const string Version="10.2.0";
  const string Reg=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\FluxDesktop";
  static string Self=Assembly.GetExecutingAssembly().Location;
  static string Base=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","FluxDesktop");

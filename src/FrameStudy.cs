@@ -108,8 +108,24 @@ sealed class Trial {
     public int Mode;
     public string Key;
     public static string[] Names={"原始设置","极限模式","极限＋自选设置"};
+    internal static string VideoSettings(){
+        try{
+            string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),@"VALORANT\Saved\Config");
+            if(!Directory.Exists(root))return "";
+            var files=Directory.EnumerateDirectories(root).Take(60).Concat(new[]{root})
+                .SelectMany(d=>new[]{"WindowsClient","Windows"}.Select(f=>new FileInfo(Path.Combine(d,f,"GameUserSettings.ini"))));
+            var ini=files.Where(f=>f.Exists&&f.Length<1048576).OrderByDescending(f=>f.LastWriteTimeUtc).FirstOrDefault();
+            if(ini==null)return "";
+            var keys=new[]{"resolutionsizex=","resolutionsizey=","sg.","busevsync=","frameratelimit=","fullscreenmode="};
+            var lines=File.ReadLines(ini.FullName).Select(x=>x.Trim().ToLowerInvariant()).Where(x=>keys.Any(k=>x.StartsWith(k,StringComparison.Ordinal))).OrderBy(x=>x).ToArray();
+            if(!lines.Any(x=>x.StartsWith(keys[0]))||!lines.Any(x=>x.StartsWith(keys[1])))return "";
+            return String.Join("|",lines);
+        }catch{return "";}
+    }
     public static string Fingerprint(Hardware h,bool ac){
-        string text=String.Join("|",h.Cpu,h.Gpu,h.Model,h.Driver,h.Video,h.Memory,ac?"ac":"dc");
+        var video=VideoSettings();
+        if(video.Length==0)return "";
+        string text=String.Join("|","range-102",video,h.Cpu,h.Gpu,h.Model,h.Driver,h.Video,h.Memory,ac?"ac":"dc");
         using(var hash=System.Security.Cryptography.SHA256.Create())return BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(text))).Replace("-","");
     }
     public static Trial Make(Trace t,string key,int mode){
@@ -125,7 +141,7 @@ sealed class Trial {
     }
     public static List<Trial> Read(string key){
         var a=new List<Trial>();
-        if(!Directory.Exists(Folder))return a;
+        if(String.IsNullOrEmpty(key)||!Directory.Exists(Folder))return a;
         foreach(var f in Directory.EnumerateFiles(Folder,"*.tsv").OrderByDescending(x=>x).Take(180))try{
             if(new FileInfo(f).Length>1024)continue;
             var z=File.ReadAllText(f).Trim().Split('\t');
@@ -149,10 +165,12 @@ sealed class Trial {
             }
             lines.Add(line);
         }
-        string verdict="任选两组各完成 3 轮后，分别比较峰值与低帧。";
-        if(done.Count>=2){
-            Func<Func<Trial,double>,string> win=f=>String.Join(" / ",done.Where(x=>Math.Round(f(x),1)==Math.Round(done.Max(f),1)).Select(x=>Names[x.Mode]));
-            verdict="峰值最高   "+win(x=>x.Peak)+"     ·     低帧最高   "+win(x=>x.Low);
+        string verdict="基准和极限组需各完成 3 轮有效训练场校准。";
+        var before=done.FirstOrDefault(x=>x.Mode==0);
+        var after=done.FirstOrDefault(x=>x.Mode==1);
+        if(before!=null&&after!=null&&before.Avg>0&&before.Low>0){
+            verdict=String.Format("训练场 3+3 轮中位数差值 · 平均 {0:+0.0;-0.0;0.0}% · 1% Low {1:+0.0;-0.0;0.0}%\n需保持同一路线，结果不能外推排位。",
+                100*(after.Avg/before.Avg-1),100*(after.Low/before.Low-1));
         }
         return verdict+"\n"+String.Join("\n",lines);
     }

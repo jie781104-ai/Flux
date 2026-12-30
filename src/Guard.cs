@@ -13,7 +13,10 @@ namespace Flux {
 // The helper only returns counts, sampled timings and action receipts.
 sealed class Guard {
     readonly string key=Guid.NewGuid().ToString("N");
-    EventWaitHandle stop,congested,steady,boost,relieve;
+    EventWaitHandle stop,congested,steady,boost,relieve,live;
+    public void SetLive(bool yes){
+        try{if(live==null)return;if(yes)live.Set();else{live.Reset();boost.Reset();steady.Reset();congested.Reset();}}catch(ObjectDisposedException){}
+    }
     public void RequestYield(){
         try{relieve.Set();}catch(ObjectDisposedException){}
     }
@@ -30,6 +33,7 @@ sealed class Guard {
     public bool AllowYield,QuietNetwork;
     public Task<int> Job;
     public void Begin(Action<string> receive,bool throttle,int forced,bool cpu){
+        live=new EventWaitHandle(false,EventResetMode.ManualReset,"Local\\FluxInMap"+key);
         stop=new EventWaitHandle(false,EventResetMode.ManualReset,"Local\\FluxGStop"+key);
         relieve=new EventWaitHandle(false,EventResetMode.ManualReset,"Local\\FluxYield"+key);
         boost=new EventWaitHandle(false,EventResetMode.ManualReset,"Local\\FluxCpu"+key);
@@ -62,7 +66,7 @@ sealed class Guard {
             }
         }catch(System.ComponentModel.Win32Exception ex){return ex.NativeErrorCode==1223?1223:2;}
         catch{return 3;}
-        finally{stop.Dispose();congested.Dispose();steady.Dispose();boost.Dispose();relieve.Dispose();}
+        finally{live.Dispose();stop.Dispose();congested.Dispose();steady.Dispose();boost.Dispose();relieve.Dispose();}
     }
     public static int Serve(string[] args){
         int pid,forced;Guid token;
@@ -71,6 +75,7 @@ sealed class Guard {
         try{
             using(var parent=Process.GetProcessById(pid))
             using(var me=Process.GetCurrentProcess())
+            using(var live=EventWaitHandle.OpenExisting("Local\\FluxInMap"+args[2]))
             using(var stop=EventWaitHandle.OpenExisting("Local\\FluxGStop"+args[2]))
             using(var relieve=EventWaitHandle.OpenExisting("Local\\FluxYield"+args[2]))
             using(var boost=EventWaitHandle.OpenExisting("Local\\FluxCpu"+args[2]))
@@ -82,7 +87,7 @@ sealed class Guard {
                 using(var writer=new StreamWriter(pipe)){
                     writer.AutoFlush=true;
                     if(stop.WaitOne(0))return 0;
-                    return Monitor(parent,stop,risk,calm,boost,relieve,writer,args[3]=="1",forced,args[5]=="1",args[6]=="1",args[7]=="1");
+                    return Monitor(parent,stop,live,risk,calm,boost,relieve,writer,args[3]=="1",forced,args[5]=="1",args[6]=="1",args[7]=="1");
                 }
             }
         }catch{return 3;}
@@ -98,12 +103,12 @@ sealed class Guard {
             begin=i;
         }
     }
-    static int Monitor(Process owner,EventWaitHandle stop,EventWaitHandle risk,EventWaitHandle calm,EventWaitHandle boost,EventWaitHandle relieve,StreamWriter output,bool throttle,int forced,bool cpuEnabled,bool allowYield,bool quiet){
+    static int Monitor(Process owner,EventWaitHandle stop,EventWaitHandle live,EventWaitHandle risk,EventWaitHandle calm,EventWaitHandle boost,EventWaitHandle relieve,StreamWriter output,bool throttle,int forced,bool cpuEnabled,bool allowYield,bool quiet){
         if(quiet){forced=-1;throttle=false;}
         var yield=new YieldGroup();int iteration=0;
         var meter=new NetworkMeter();var cpu=new CpuBoost();var qos=new GameQos();
         bool net=false,seen=false,good=true;
-        Capture cap=null;Task work=null;Task<bool> apply=null;int idx=-1;bool tightened=false,easing=false,releasing=false;
+        Capture cap=null;Task work=null;Task<bool> apply=null;int idx=-1;bool easing=false,releasing=false;
         DateTime? gone=null;
         try{
             output.WriteLine("A|管理员已授权");
@@ -117,14 +122,15 @@ sealed class Guard {
 #if QA
                 playing=playing||Sensors.Running("FluxWindowFixture");
 #endif
-                if(!tuned&&playing&&cpuEnabled&&cap!=null&&boost.WaitOne(0)&&Power.AC&&YieldGroup.InFront()){
+                bool inMap=playing&&live.WaitOne(0);
+                if(!tuned&&inMap&&cpuEnabled&&cap!=null&&boost.WaitOne(0)&&Power.AC&&YieldGroup.InFront()){
                     tuned=true;
                     try{output.WriteLine("C|"+cpu.Apply());}catch{output.WriteLine("C|处理器策略不可用");}
-                    if(cpu.HasSnapshot)output.WriteLine("T|1");
+                    if(cpu.Verified)output.WriteLine("T|cpu");
                 }
                 if(allowYield&&relieve.WaitOne(0)&&iteration++%3==0){
-                    string detail=yield.Tick(playing&&YieldGroup.InFront());
-                    if(detail!=""){output.WriteLine("Y|"+detail);if(yield.Active)output.WriteLine("T|1");}
+                    string detail=yield.Tick(inMap&&YieldGroup.InFront());
+                    if(detail!=""){output.WriteLine("Y|"+detail);if(detail.Contains("已降低后台优先级")&&yield.Active)output.WriteLine("T|background");}
                 }
                 if(playing){
                     gone=null;
@@ -148,8 +154,8 @@ sealed class Guard {
                     }
                 }
                 if(apply!=null&&apply.IsCompleted){
-                    output.WriteLine("Q|"+GameQos.Allowed[idx]+(apply.Result?(easing?(releasing?" 网络稳定且上传空闲 · 已撤销限速":" 网络恢复 · 已放宽至 1 Mbps"):tightened?" 上传策略已验证 · 拥塞保护 512 Kbps":" 上传策略已验证 · 1 Mbps"):" 策略调整未验证，请核对"));
-                    output.WriteLine("L|"+(qos.Applied.Count>0?"1":"0"));
+                    output.WriteLine("Q|"+GameQos.Allowed[idx]+(apply.Result?(easing?(releasing?" 网络稳定且上传空闲 · 已撤销限速":" 网络恢复 · 已放宽至 "+qos.Rate(idx)):" 上传策略已验证 · "+qos.Rate(idx)):" 策略调整未验证，请核对"));
+                    if(apply.Result)output.WriteLine(easing?"T|ease":"T|upload");
                     apply=null;
                 }
                 if(net&&meter.Fault!=""){output.WriteLine("N|"+meter.Fault);net=false;}
@@ -158,18 +164,18 @@ sealed class Guard {
                     output.WriteLine("R|"+String.Join(";",rows.Take(40).Select(r=>AppName(r.App)+"|"+(long)(r.Up*1000000)+"|"+(long)(r.Down*1000000))));
                 }
                 if(playing&&apply==null&&!stop.WaitOne(0)){
-                    int selected=-1;bool loss=risk.WaitOne(0);easing=releasing=false;
+                    int selected=-1;bool loss=inMap&&risk.WaitOne(0);easing=releasing=false;
                     if(forced>=0&&Sensors.Running(GameQos.Allowed[forced])){selected=forced;forced=-1;qos.Pin(selected);loss=false;}
                     else if(throttle&&net){
-                        selected=qos.Relax(rows,!loss&&calm.WaitOne(0),out releasing);
+                        selected=qos.Relax(rows,!loss&&(!inMap||calm.WaitOne(0)),out releasing);
                         easing=selected>=0;
-                        if(!easing)selected=qos.Detect(rows,loss);
+                        if(!easing&&inMap)selected=qos.Detect(rows,loss);
                     }
 #if QA
                     if(selected>=0&&GameQos.Allowed[selected]!="FluxWindowFixture")selected=-1;
 #endif
                     if(selected>=0){
-                        idx=selected;tightened=loss;
+                        idx=selected;
                         output.WriteLine("Q|正在处理 "+GameQos.Allowed[idx]+" 上传");
                         apply=Task.Run(()=>easing?qos.Ease(selected,releasing):qos.Apply(selected,loss));
                     }

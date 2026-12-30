@@ -27,7 +27,7 @@ export function Fight({d,en,send}){
  <div className="stats">{[['1% Low',val(s.low)],['0.1% Low',val(s.tail)],[tr('长帧 >16.67 ms','Frames >16.67 ms'),s.severe],[tr('公网 P95','Public P95'),val(s.p95,' ms')]].map(([k,v])=><div key={k}><small>{k}</small><strong>{v}</strong></div>)}</div>
  <p>{tr('选择片段跳转到时间线。可在下方标注交技能或对枪等场景。','Select a moment to jump to it. Tag fights or abilities below.')}</p>
  {d.pacingWindow&&<p><Button size="sm" onClick={()=>send('seek:'+d.pacingWindow.at)}>{tr('回看最低连续 5 秒','Lowest 5 s')} · {time(d.pacingWindow.at)}</Button>　{d.pacingWindow.rate} FPS · {tr('仅计算连续完整采样，可能含加载画面。','Contiguous samples only. May include loading.')}</p>}
- {d.localEvidence&&<p>{en?'Network comparison · See the local session report for disconnects. No active ping or packet loss measurement.':d.localEvidence}</p>}
+ {d.localEvidence&&<p>{d.localEvidence}</p>}
  <div className="fightList">{s.events.map(e=><button key={e.at} aria-pressed={e.at===d.analysis.pick} onClick={()=>send('seek:'+e.at)}><b>{time(e.at)}</b><span>{e.worst>=100?tr('长停顿','Long stall'):e.slow>=3?tr('密集长帧','Cluster'):tr('波动','Dip')} · {e.fps} FPS</span><span>{e.worst} ms</span><ChevronRight size={15}/></button>)}</div>
  {s.mode==='isolated'&&<p>{tr('网络对照 · 本局没有主动探测，网络空值不计丢包。','Network comparison · Missing probes are not counted as loss.')}</p>}
  {peak?.worst>=100&&<p>{tr('出现至少 100 ms 的停顿，可能包含加载或切换画面。请核对当时场景。','A stall of at least 100 ms may include loading or transitions. Check the context.')}</p>}

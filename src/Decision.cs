@@ -7,14 +7,14 @@ namespace Flux {
 partial class Desktop {
     readonly List<string> receiptLines=new List<string>();
     int receiptRevision;
-    bool autoHeld,decisionShown;
-    string receiptState="";
+    bool decisionShown;
+    string receiptState="",receiptReview="";
     void AddReceipt(string line){
         if(String.IsNullOrWhiteSpace(line))return;
         receiptLines.Add(DateTime.Now.ToString("HH:mm:ss")+"   "+line.Trim());
     }
     void StartReceipt(string details,PlayLog log){
-        receiptLines.Clear();decisionShown=false;
+        receiptLines.Clear();decisionShown=false;receiptReview="";
         receiptState=log==null?"本次优化":log.Coach.State;
         AddReceipt(details);
         if(log!=null){
@@ -26,12 +26,11 @@ partial class Desktop {
     }
     object DecisionView(){
         return new{revision=receiptRevision,state=run==null?receiptState:run.Coach.State,
-            metrics=run==null?"":run.Coach.Report,lines=receiptLines.ToArray()};
+            metrics=run==null?receiptReview:run.Stage(englishUI)+"\n"+run.Coach.Report+(receiptReview==""?"":"\n"+receiptReview),lines=receiptLines.ToArray()};
     }
     void Adapt(PlayLog log,int[] us,long tick,Sample match){
         var c=log.Coach;int count=c.Windows;
-        int pressure=log.Low.Read(log.Trace.Bins);
-        if(pressure<0&&c.Trip("低帧段内连续三次帧率降低且严重慢帧增加")){RollBack(log);return;}
+        int pressure=log.Low.Read(log.SceneTrace.Bins);
         if(pressure>0&&trial==null&&match!=null&&Math.Abs(Stopwatch.GetTimestamp()-tick)<Stopwatch.Frequency*3)CheckLowClients(log);
         bool action=c.Push(us,tick,match,Power.AC,log.During);
         if(count!=c.Windows){
@@ -41,7 +40,6 @@ partial class Desktop {
             }
         }
         if(!action)return;
-        if(c.Reason!=""){RollBack(log);return;}
         if(!Power.AC||guard==null||!log.Authorized||log.Warn||
             Math.Abs(Stopwatch.GetTimestamp()-tick)>Stopwatch.Frequency*3||!YieldGroup.InFront()){
             c.Armed=false;AddReceipt("前台、供电或监测条件已改变，暂缓介入。");return;
@@ -53,18 +51,8 @@ partial class Desktop {
         if(c.Kind=="CPU 竞争风险")guard.RequestCpu();
         if(c.Kind=="CPU 竞争风险"||c.Kind=="连续慢帧")guard.RequestYield();
         TryWallpaper(log);
-        if(pauses.Pending)c.Changed=true;
         if(manualResume)AddReceipt("已手动恢复后台，跳过自动暂停。");
         receiptRevision++;
-    }
-    void RollBack(PlayLog log){
-        if(autoHeld||log!=run||finishing)return;
-        autoHeld=blockAuto=true;eligibleSession=false;
-        string why=log.Coach.State+"。本局不再自动开启。";
-        log.Log(why);AddReceipt(why);
-        W.Dispatcher.BeginInvoke(new Action(()=>{
-            if(run==log&&!finishing)Restore();
-        }));
     }
 }
 }

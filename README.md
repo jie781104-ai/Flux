@@ -1,10 +1,20 @@
-# Flux 10.1.1 · Windows x64
+# Flux 10.2.0 · Windows x64
 
 把帧率、电脑负载和网络延迟放在同一条时间线上。对局卡顿时，可以逐秒对照电脑和网络发生了什么。
 
 [下载 Windows 版 / Download](https://github.com/jie781104-ai/Flux/releases/latest/download/Flux-Setup.exe) · [官网 / Website](https://jie781104-ai.github.io/Flux/) · [反馈 / Issues](https://github.com/jie781104-ai/Flux/issues/new/choose) · [SHA-256](https://github.com/jie781104-ai/Flux/releases/latest/download/SHA256SUMS.txt)
 
 ![Flux in light mode](docs/media/zh-sun.jpg)
+
+## 10.2.0 · 赛后核对
+
+**对局中保持开启**　掉帧、网络波动、测帧中断都不会再让 Flux 提前结束极限模式。点「闪电 → 优化明细」查看当前状态和赛后记录。手动结束、退游和退出应用仍会恢复临时设置。自动上传保护仍按负载放宽临时限速。发现温度异常请停止游戏并检查散热。
+
+**实战和训练分开**　Flux 在本机读取当前 VALORANT 进程对应的 ShooterGame.log，提取地图就绪标记和可用的入站计数。排除大厅、选人、加载、跨场景帧批次和检测到回合结束后的短暂过渡。缺少有效地图标记时暂停按帧调优。按游戏线程、已识别后台、硬缺页和慢帧重合情况排查掉帧。游戏日志原文、地图名称、入站计数和赛后归因不上传。
+
+**校准**　同一设备、驱动、可读画面设置和供电条件下，训练场按相同路线分别完成 3 次基准和 3 次极限模式的 45 秒前台采样。只显示这些轮次的平均 FPS 和 1% Low 中位数差值。无法自动验证操作路线，差值不能外推排位。
+
+**滚轮复测**　进入设置，指向测试区，朝同一方向逐格滚动，每格停顿至少 420 毫秒。反向信号可以用另一只鼠标复核。只在该区域监听滚动，不安装全局钩子，不改键。建议用数字键直切武器交叉验证。
 
 ## 10.1 更新、无线修复和低帧复查
 
@@ -26,16 +36,16 @@
 
 ## 自适应调优与优化明细
 
-点击闪电 → 优化明细，可查看当前或最近一次会话的执行记录。在 Flux 前台自动展示，游戏期间不抢焦点。退出后可从本机游戏报告查看。已生效、未应用、尝试调整和实际修改分别记录。自动回滚只覆盖极限模式管理的临时调整，手动体检、无线修复和其他软件修改不在范围内。
+点击闪电 → 优化明细，可查看当前或最近一次会话的执行记录。在 Flux 前台自动展示，游戏期间不抢焦点。退出后可从本机游戏报告查看。已生效、未应用、尝试调整和实际修改分别记录。临时策略在会话结束时清理。
 
 - 初始阶段阻止休眠，保留已有电源方案、CPU 上限、游戏优先级、系统计时器、PCIe、录像和无线策略。两个连续约 8 秒的前台窗口负载相近时，优先按游戏最忙线程的 CPU 时间（不可用时参考全机最忙逻辑处理器）、游戏 3D 占用、可用内存、温度限频和帧时间选择措施。传感器不足或电池供电时不主动调整 CPU。
 - 检测到持续 CPU 竞争风险时核对插电性能偏好。反复慢帧或 CPU 竞争时，可选降低持续忙碌的隐藏启动器助手优先级。确认 GPU 或内存压力时，只处理符合条件的后台负载。不会强改游戏画质、BIOS 或网卡驱动。
-- 实施调整后留出一个窗口。若连续三个可比窗口中，平均帧率下降超过 12%，或 1% Low 下降超过 20%，或 0.1% Low 下降超过 30% 且严重慢帧增加，触发恢复。跨窗口中断、负载或出口明显变化时不累积。重复温度限频、失去交流供电也有保护。阈值为工程判据，无法证明因果或自动辨认排位团战。
-- 上传策略生效时，双探测持续恶化或出口异常可触发恢复。默认网络对照不做主动探测。恢复会结束该次极限模式，游戏退出前不自动重启。请在优化明细核对恢复是否成功，发现异常时检查待恢复快照。
+- 只在赛后复查已确认生效的实战调整。处理器和后台按同一地图、相近负载调整前一个窗口与后两个窗口比较。连续两窗 1% Low 下降超过 20% 且每秒严重慢帧增加至少 0.3 次才标为可能相关。负载不同、调整重叠或缺少对照时不作归因。
+- 启用上传保护时，仅在已识别的后台上传与双公网异常同时出现、网关无明显同步波动时自动处理。按实测上传量设初始限速，自动排除浏览器。赛后比较同一路径调整前后约 10 秒的双公网较低延迟中位数。默认网络对照模式不主动探测。游戏入站统计没有逐包时间或上行数据，无法确定某次瞬移的原因。
 
 ## 10.1.1 · 反复掉帧与后台开销
 
-- 窗口失焦后降低界面刷新频率，停用后台数值过渡。隐藏到托盘时请求暂停 WebView2，恢复时继续。前台测帧与回滚逻辑独立运行。
+- 窗口失焦后降低界面刷新频率，停用后台数值过渡。隐藏到托盘时请求暂停 WebView2，恢复时继续。前台测帧独立运行。
 - 极限模式下，用 Windows 提供的处理器时间对比游戏最忙线程、进程硬缺页和已识别的后台应用类别。在优化明细或本机报告中分别查看低于 100、100 至不足 200、至少 200 FPS 的有效前台样本。每组至少需要 8 个配对样本。100% 代表一个逻辑处理器。最忙线程可能在变化，不能凭此确认引擎主线程。硬缺页包含文件读取，不能据此判定内存带宽不足。
 - 即使帧率偶尔回到 200 以上，连续两个 8 秒区间反复出现慢帧也能触发后台复查。只有满足原有权限和负载条件才执行临时调整。200 FPS 是复查分界，不是帧率目标。系统计数不可用时跳过相关统计。新增线程、缺页和后台分类统计仅供本机诊断，不进入反馈。
 - 本版已用历史回放和受控进程测试。尚未通过相同游戏场景的前后对照验证帧率提升。
@@ -64,7 +74,7 @@
 
 ## English
 
-Open the lightning menu → Optimization details to review this session. Flux compares two similar foreground windows before trying workload-specific changes. Persistent frame regressions, a power or thermal safety trigger, or sustained deterioration during upload protection can end Extreme Mode and request recovery. The controller never edits game graphics or firmware. No guaranteed FPS gain, server ping change or automatic fight classification.
+Open the lightning menu → Optimization details to review this session. Flux compares two similar foreground windows before trying workload-specific changes. Extreme Mode stays on through frame drops and network changes. Review confirmed changes after play. Temporary settings are restored on manual stop or game exit. The map phase and inbound counters are derived locally from the game log. Compare three baseline and three Extreme trials in the Practice Range. Settings includes a local wheel test with no global hooks. The controller never edits game graphics or firmware. No guaranteed FPS gain, server ping change or automatic fight classification.
 
 Compare frame times, CPU load and public ping on a shared timeline. Download Flux-Setup.exe for Windows x64 with WebView2 and .NET Framework 4.8. Exit the game and quit Flux from the tray before upgrading. This preview is unsigned. Verify the source and checksum. The installer adds a desktop shortcut for the current user.
 
@@ -81,7 +91,7 @@ Use Windows PowerShell, the x64 .NET Framework 4.8 compiler, Node.js 22+ and pnp
 - .\build.ps1 builds dist\Flux.exe with the embedded UI. The release channel is in assets/channel.txt. Set it to local for disconnected builds.
 - .\tests\conn.ps1 checks diagnostic decisions and makes a live connectivity probe without applying network repairs.
 - .\package.ps1 creates a portable ZIP and verifies each entry.
-- .\prepare.ps1 -Repository OWNER/REPO configures the release channel and docs, rebuilds and verifies the installer. No uploads. Use this command in a release checkout only. Publish Flux-Setup.exe and SHA256SUMS.txt from delivery\site under a matching stable tag such as v10.1.1 before enabling the docs site. Enable Issues for feedback.
+- .\prepare.ps1 -Repository OWNER/REPO configures the release channel and docs, rebuilds and verifies the installer. No uploads. Use this command in a release checkout only. Publish Flux-Setup.exe and SHA256SUMS.txt from delivery\site under a matching stable tag such as v10.2.0 before enabling the docs site. Enable Issues for feedback.
 
 ## Release operators
 

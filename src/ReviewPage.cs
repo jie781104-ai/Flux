@@ -14,6 +14,8 @@ partial class Desktop {
     CheckBox extra;
     int profile;
     string trialKey;
+    int trialScene;
+    bool InRange(Sample s){return s!=null&&s.Game&&s.Scene!=null&&s.Scene.Ready&&s.Scene.Practice&&s.Scene.Id==trialScene;}
     long trialStart;
 
     DateTime trialDeadline;
@@ -85,7 +87,13 @@ partial class Desktop {
         if(hw.Cpu=="未识别"||hw.Gpu=="未识别"||hw.Memory=="读取中"){Tell("硬件信息还不完整","避免不同设备混入同组，请稍后重试。",true);return;}
         if(extreme&&(run==null||!run.Authorized||run.Warn)){Tell("请先完成极限模式授权","极限组需要自动帧时间采集。",true);return;}
         profile=extreme?(extra.IsChecked==true?2:1):0;
+        var last=samples.LastOrDefault();
+        trialScene=last==null||last.Scene==null?-1:last.Scene.Id;
+        if(!InRange(last)||Stopwatch.GetTimestamp()-last.Tick>3L*Stopwatch.Frequency){
+            Tell("等待训练场就绪","请先进入训练场并等待地图就绪。无法确认场景时不会混入校准。",true);return;
+        }
         trialKey=Trial.Fingerprint(hw,Power.AC);
+        if(trialKey==""){Tell("无法确认游戏分辨率","请检查游戏设置文件是否可读。未计入对比。",true);return;}
         trial=new Trace{Source=Trial.Names[profile]+"    /    校准中"};
         trialStart=Stopwatch.GetTimestamp();trialDeadline=DateTime.UtcNow.AddSeconds(extreme?80:105);
         ProfileUI();PresentStudy(trial,true);
@@ -103,6 +111,11 @@ partial class Desktop {
         if(trialKey!=Trial.Fingerprint(hw,Power.AC)||extreme!=(profile!=0)||profile==0&&session.Active||profile!=0&&(run==null||!run.Authorized||run.Warn)){
             CancelTrial("供电、模式或硬件条件发生变化，请重测。");return;
         }
+        var valid=samples.Where(x=>x.Tick>=t.Origin-Stopwatch.Frequency&&x.Tick<=t.Last+Stopwatch.Frequency).ToArray();
+        if(valid.Length<35||valid.Any(x=>!InRange(x))||valid[0].Tick-t.Origin>3L*Stopwatch.Frequency||
+            t.Last-valid.Last().Tick>3L*Stopwatch.Frequency||valid.Zip(valid.Skip(1),(a,b)=>b.Tick-a.Tick).Any(dt=>dt>3L*Stopwatch.Frequency)){
+            CancelTrial("训练场记录不连续，本轮不计入对照。");return;
+        }
         var entry=Trial.Make(t,trialKey,profile);
         if(entry==null){CancelTrial("需要连续 45 秒前台画面。中途切出、提前停止或帧数据不足，请重测。");return;}
         t.Profile=profile==0?"baseline":profile==1?"extreme":"custom";t.Source=Trial.Names[profile]+"    /    本轮结果";
@@ -111,6 +124,10 @@ partial class Desktop {
         catch{Tell("已完成采集，本地记录保存失败","本轮仍可在回放中查看。",true);}
     }
     void ReviewTick(){
+        if(trial!=null&&!InRange(samples.LastOrDefault())){
+            CancelTrial("已离开训练场或场景不可用，本轮不计入对照。");
+            if(capture!=null)capture.Stop();
+        }
         if(trial!=null&&DateTime.UtcNow>trialDeadline)CancelTrial("等待前台游戏帧超时，请检查管理员授权和游戏状态。");
         if(page!=3||!W.IsActive)return;
         if(trial!=null&&profile==0&&report!=null&&report.Count>0&&report.Main.Count>0){

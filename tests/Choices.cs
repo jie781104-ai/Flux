@@ -107,12 +107,23 @@ partial class Desktop{
             await ui.ExecuteScriptAsync("Array.from(document.querySelectorAll('button')).find(x=>/查看全部|View all/.test(x.innerText)).click()");
             await Task.Delay(500);
             Check(await ui.ExecuteScriptAsync("!!document.querySelector('.runReceipt')")=="true","receipt can be reopened");
+            await ui.ExecuteScriptAsync("document.querySelector('.runReceipt').closest('dialog').querySelector('button').click()");
+            await Task.Delay(550);
+            await ui.ExecuteScriptAsync("document.querySelector('button[aria-label=设置],button[aria-label=Settings]').click()");
+            await Task.Delay(500);
+            await ui.ExecuteScriptAsync("Array.from(document.querySelectorAll('button')).find(x=>/^(测试|Test)$/.test(x.innerText))?.click()");
+            await Task.Delay(550);
+            Check(await ui.ExecuteScriptAsync("!!document.querySelector('dialog[open] .wheelArea')")=="true","wheel test panel");
+            await Shot("wheel102");
             var synthetic=run=new PlayLog{Quiet=true};
             session.Active=extreme=true;eligibleSession=true;
-            synthetic.Coach.Trip("fixture");
-            RollBack(synthetic);RollBack(synthetic);
+            synthetic.Live=true;synthetic.SceneId=3;
+            Receive(synthetic,"T|cpu");Receive(synthetic,"S|帧率采样已停止");
+            for(int i=0;i<8;i++)synthetic.Coach.Evaluate(new Adaptive.Window{Fps=i<2?830:150,Low=i<2?400:85,Kind="CPU 竞争风险",Hot=90,Gpu=35,Free=5});
             await Task.Delay(400);
-            Check(restores==1&&autoHeld&&blockAuto&&!eligibleSession&&!extreme&&run==null&&receiptState.Contains("自动回滚"),"single rollback, re-entry held and automatic sharing cancelled");
+            Check(restores==0&&eligibleSession&&extreme&&run==synthetic&&session.Active,"no automatic rollback on frame loss or stutter");
+            Restore();await Task.Delay(550);
+            Check(restores==1&&!extreme&&run==null&&receiptState.Contains("专注结束"),"manual restore is still available");
             result=0;
         }catch(Exception e){Console.WriteLine(e);}finally{ReadOnlyMode=true;W.Close();}
     }

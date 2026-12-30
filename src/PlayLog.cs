@@ -46,7 +46,7 @@ sealed class FrameLog {
         return Count==0?"未获得前台游戏帧，无法评估帧率。":String.Format("前台有效 {0:0.0} 秒   ·   {1:N0} 帧   ·   平均 {2:0.0} FPS   ·   1% Low {3} FPS\n超过 8.33 ms  共 {4} 帧   ·   超过 16.67 ms  共 {5} 帧   ·   最慢 {6:0.00} ms",Duration/1e6,Count,Average,Plot.F(Low,"0.0"),Slow,Severe,Worst/1000.0);
     }
 }
-sealed class PlayLog {
+sealed partial class PlayLog {
     public readonly DateTime Start=DateTime.Now;
     public readonly Trace Trace=new Trace{Source="极限模式    /    本局前台记录"};
     public FrameLog Frames {get{return Trace.Stat;}}
@@ -56,6 +56,46 @@ sealed class PlayLog {
     public bool Warn,Authorized,Stopped,Seen,Quiet;
     public readonly LowRun Low=new LowRun();
     public readonly Adaptive Coach=new Adaptive();
+    public MatchMark NetworkTotals;
+    public bool Live,Practice;
+    public int SceneId=-1,Excluded,LastMatch=-1;
+    public long From;
+    public Trace PracticeTrace=new Trace();
+    public Trace SceneTrace{get{return Practice?PracticeTrace:Trace;}}
+    public string Stage(bool en){
+        if(!Live)return en?"Waiting for a ready map · sampling paused":"等待地图就绪，暂不按帧率调优";
+        return Practice?(en?"Practice · separate baseline":"训练场 · 独立基线"):(en?"Match · foreground frames":"实战 · 前台采样");
+    }
+    public bool SetScene(MatchMark scene){
+        if(scene!=null&&scene.Inbound>0)NetworkTotals=scene;
+        int id=scene==null?-1:scene.Id;
+        bool live=scene!=null&&scene.Ready;
+        if(id==SceneId&&live==Live)return false;
+        bool boundary=id!=SceneId;
+        Live=live;Practice=scene!=null&&scene.Practice;SceneId=id;
+        From=live?scene.From:0;
+        if(boundary){
+            Coach.SceneBoundary();
+            if(Practice)PracticeTrace=new Trace();
+            Low.SceneBoundary(SceneTrace.Bins.Count);
+        }else Coach.Interrupt();
+        if(live&&!Practice)LastMatch=id;
+        return true;
+    }
+    public bool Accept(Sample match,long tick,long us){
+        if(!Live||match==null||match.Scene==null||match.Scene.Id!=SceneId||
+            Math.Abs(tick-match.Tick)>2L*Stopwatch.Frequency||!match.Scene.Includes(tick,us)||
+            tick-(long)(us*(Stopwatch.Frequency/1e6))<From){
+            Excluded++;return false;
+        }
+        return true;
+    }
+    public string PacketSummary(bool en){
+        var m=NetworkTotals;
+        if(m==null||m.Inbound<=0)return en?"Game packet totals unavailable":"游戏入站统计未提供";
+        return String.Format(en?"Game · {0} connections · received {1:N0} · lost {2:N0} · out of order {3:N0} · no upstream or timing data":
+            "游戏 · {0} 段连接 · 入站 {1:N0} · 丢失 {2:N0} · 乱序 {3:N0} · 无上行及逐包时间",m.Connections,m.Inbound,m.Lost,m.Order);
+    }
     public readonly PassiveLink passive=new PassiveLink();
     public string wirelessHistory="";
     public int Transfers,HighDelaySamples,OutageSamples,LinkChanges;
@@ -116,30 +156,9 @@ sealed class PlayLog {
         }
         return output.ToString();
     }
-    public double ReferenceFps=-1,ReferenceLow=-1;
-    public string Reference="";
     public string Delta(){
-        if(Frames.Duration<10000000||Frames.Low<=0)return "前台数据不足 10 秒，跳过帧率对比。";
-        if(ReferenceFps<=0||ReferenceLow<=0)return "本次可作基线。下次在相同画质与路线下测试。";
-        return Reference+"   平均 "+ReferenceFps.ToString("0.0")+" → "+Frames.Average.ToString("0.0")+" FPS（"+(100*Frames.Average/ReferenceFps-100).ToString("+0.0;-0.0;0")+"%）   1% Low "+ReferenceLow.ToString("0.0")+" → "+Frames.Low.ToString("0.0")+"（"+(100*Frames.Low/ReferenceLow-100).ToString("+0.0;-0.0;0")+"%）";
-    }
-    void ReferenceFromDisk(){
-        if(ReferenceFps>0||String.IsNullOrWhiteSpace(Screen))return;
-        try{
-            var dir=new DirectoryInfo(Path.Combine(Folder,"History"));
-            if(!dir.Exists)return;
-            foreach(var file in dir.GetFiles("*.tsv").OrderByDescending(f=>f.Name).Take(30)){
-                if(file.Length>2048)continue;
-                var row=File.ReadAllText(file.FullName).Split('\t');
-                double avg,low;
-                if(row.Length!=4||row[0]!=Device||row[1]!=Screen)continue;
-                if(!Double.TryParse(row[2],System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out avg)
-                    ||!Double.TryParse(row[3],System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out low)
-                    ||!(avg>0&&low>0&&avg<20000&&low<20000))continue;
-                ReferenceFps=avg;ReferenceLow=low;Reference="上次同设备记录（"+file.LastWriteTime.ToString("MM/dd HH:mm")+"）";
-                return;
-            }
-        }catch{}
+        if(Frames.Duration<10000000)return "实战地图有效前台数据不足 10 秒，不计算提升。";
+        return "仅统计已就绪的非训练地图，未做配对校准，不计算提升。";
     }
     public string Text(string recovery){
         var b=new StringBuilder();
@@ -148,7 +167,8 @@ sealed class PlayLog {
         b.AppendLine(Device);b.AppendLine(Screen);
         b.AppendLine("\n游戏表现");b.AppendLine(Frames.SummaryText());
         b.AppendLine(Delta());
-        if(ReferenceFps>0)b.AppendLine("两次场景和负载可能不同，百分比仅表示实测差异。");
+        b.AppendLine("已过滤未就绪或跨场景批次 "+Excluded+" 个。训练场独立校准。");
+        b.AppendLine(Audit(false));
         if(During.Count>0){
             b.AppendLine("最忙逻辑处理器峰值 "+Plot.F(During.Max(s=>s.Hot))+"%   ·   GPU 3D 峰值 "+Plot.F(During.Max(s=>s.Gpu))+"%");
             b.AppendLine("CPU 最高 "+Plot.F(During.Max(s=>s.CpuTemp))+" °C   ·   GPU 最高 "+Plot.F(During.Max(s=>s.GpuTemp))+" °C   ·   GPU 温度限频 "+(During.Any(x=>x.Thermal==1)?"检测到":During.Any(x=>x.Thermal==0)?"未检测到":"未提供"));
@@ -158,12 +178,14 @@ sealed class PlayLog {
             if(Frames.Count>=100&&Frames.Low<Frames.Average*.65)b.AppendLine("低帧波动明显。请核对多线程渲染并重复相同路线。");
         }
         if(Trace.Bins.Count>0)b.AppendLine(Trace.Finding()+"    ·    未显示 / 有标记 "+Trace.Drops);
-        b.AppendLine(GameLoad.Explain(During));b.AppendLine("\n网络稳定性");b.AppendLine(Network());
+        b.AppendLine(GameLoad.Explain(During.Where(v=>v.Scene!=null&&v.Scene.Ready&&!v.Scene.Practice)));
+        b.AppendLine("\n网络稳定性");b.AppendLine(PacketSummary(false));b.AppendLine(Network());
+        b.AppendLine(PressureReport.Describe(this,false));
         b.AppendLine("应用流量峰值（当前用户会话 TCP / UDP，可能含本机通信）");
         if(Peak.Count==0)b.AppendLine(Quiet?"网络对照期间不采集各应用流量。":"未得到有效的应用流量样本。");
         foreach(var a in Peak.Values.OrderByDescending(f=>f.Up+f.Down).Take(8))
             b.AppendLine(a.App+"    ↑ "+TrafficPlot.Rate(a.Up)+"    ↓ "+TrafficPlot.Rate(a.Down));
-        b.AppendLine("\n本局自适应核对 · "+Coach.Windows+" 个前台窗口 · "+Coach.Compared+" 次可比复查");
+        b.AppendLine("\n本局自适应核对 · "+Coach.Windows+" 个前台窗口 · "+Coach.Samples.Count+" 个非训练窗口");
         var threads=ThreadMeter.Describe(this,false);
         if(threads.Length>0)b.AppendLine(threads);
         b.AppendLine(Coach.State);if(Low.Detail!="")b.AppendLine(Low.Detail);b.AppendLine(Adaptive.Correlate(During,Trace));
@@ -175,14 +197,7 @@ sealed class PlayLog {
     public string Save(string recovery){
         Directory.CreateDirectory(Folder);
         PathSaved=Path.Combine(Folder,Start.ToString("yyyyMMdd-HHmmss-fff")+"-"+Guid.NewGuid().ToString("N").Substring(0,6)+".txt");
-        ReferenceFromDisk();
         File.WriteAllText(PathSaved,Text(recovery),new UTF8Encoding(true));
-        if(Frames.Duration>=10000000&&Frames.Low>0&&!String.IsNullOrWhiteSpace(Screen)){
-            try{
-                var dir=Directory.CreateDirectory(Path.Combine(Folder,"History"));
-                File.WriteAllText(Path.Combine(dir.FullName,Path.GetFileNameWithoutExtension(PathSaved)+".tsv"),String.Join("\t",Device,Screen,Frames.Average.ToString("R",System.Globalization.CultureInfo.InvariantCulture),Frames.Low.ToString("R",System.Globalization.CultureInfo.InvariantCulture)));
-            }catch{}
-        }
         return PathSaved;
     }
 }
