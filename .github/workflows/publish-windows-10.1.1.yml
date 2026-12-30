@@ -1,0 +1,28 @@
+name: Publish Flux 10.1.1
+on:
+  push:
+    branches: [distribution/windows-10.1.1]
+permissions: {}
+jobs:
+  release:
+    if: github.repository == 'jie781104-ai/Flux' && github.event.before == '51f641d50db8c64a438f7b0506c1ef01c8aa6a4c'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Verify Windows package
+        run: |
+          set -euo pipefail
+          for f in Flux-Setup.exe SHA256SUMS.txt notes.md; do
+            curl --proto '=https' -fsS --retry 3 "https://raw.githubusercontent.com/jie781104-ai/Flux/51f641d50db8c64a438f7b0506c1ef01c8aa6a4c/release/$f" -o "$f"
+          done
+          echo '1B41262710DA60C9AF0D21F286C342DBDA33098FD8021F8DF9A95D5DA14B0FC3  Flux-Setup.exe' | sha256sum --check
+          echo 'EB29EE1448B0B0D732BD3543846C1D7AACA0DCE0231E09B01AC99C58D0199242  SHA256SUMS.txt' | sha256sum --check
+          sha256sum --check SHA256SUMS.txt
+      - name: Publish pinned package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create v10.1.1 Flux-Setup.exe SHA256SUMS.txt --repo jie781104-ai/Flux --target 6fdd7818dc27887145a96a381a6d7112ac7eba1e --latest --title 'Flux 10.1.1 · Windows x64 · 后台减负、游戏线程分析与反复掉帧检测' --notes-file notes.md
