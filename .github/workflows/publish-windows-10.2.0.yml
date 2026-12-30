@@ -1,0 +1,28 @@
+name: Publish Flux 10.2.0
+on:
+  push:
+    branches: [distribution/windows-10.2.0]
+permissions: {}
+jobs:
+  release:
+    if: github.repository == 'jie781104-ai/Flux' && github.event.before == '3c6cc8061a0e737a172bf5034e628daeb75e9a0a'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Verify Windows package
+        run: |
+          set -euo pipefail
+          for f in Flux-Setup.exe SHA256SUMS.txt notes.md; do
+            curl --proto '=https' -fsS --retry 3 "https://raw.githubusercontent.com/jie781104-ai/Flux/3c6cc8061a0e737a172bf5034e628daeb75e9a0a/release/$f" -o "$f"
+          done
+          echo '2F50747B036CB933A7D40902420F489AF624B1D85C3E7A803A6DBBBC5C8A0A0D  Flux-Setup.exe' | sha256sum --check
+          echo '48193A7DAC473F5AC7AA0DF1C900EE8D0C86AA7748D9AF3EEF51D116D09B1D6F  SHA256SUMS.txt' | sha256sum --check
+          sha256sum --check SHA256SUMS.txt
+      - name: Publish pinned package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create v10.2.0 Flux-Setup.exe SHA256SUMS.txt --repo jie781104-ai/Flux --target c2e81e18d30fdb44213e6da6eb6c0b9064d4ca15 --latest --title 'Flux 10.2.0 · Windows x64 · 赛后核对、地图识别与滚轮复测' --notes-file notes.md
