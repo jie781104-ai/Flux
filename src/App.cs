@@ -107,6 +107,7 @@ partial class Desktop {
             if(simulateExit)s.Game=false;
 #endif
             if(finishing)return;
+            CheckGameTunnel(s);
             YieldToMatch(s.Game&&!W.IsActive&&YieldGroup.InFront());
             VitalTick(s);
             if(pauses.Pending){

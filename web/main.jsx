@@ -163,19 +163,33 @@ function HomeHead({d,open,ask,lang}){
 }
 function RegionPanel({d,en}){
  const v=d.vpn||{}, locked=d.game||d.active||d.readOnly
- const names=en?['US','Canada','UK','Hong Kong','France','Germany','Netherlands','Switzerland','Norway','Romania']:['美国','加拿大','英国','中国香港','法国','德国','荷兰','瑞士','挪威','罗马尼亚']
- const status={client:en?'Continue in the official client':'请在官方客户端完成选择',on:en?'Connected · disconnect before changing regions':'已连接 · 更换地区前先断开',off:en?'Disconnected':'未连接',unknown:en?'Open Windscribe and sign in first':'请先打开 Windscribe 并登录',pending:en?'Waiting for verification · refresh status':'状态待确认，请刷新',failed:en?'Check client, account or official download':'未完成，请核对客户端、账号或官网下载'}
- const cmd=(i,text,disabled=false,primary=false)=><Cmd key={i} d={d} id={'vpn:'+i} primary={primary} disabled={locked||v.busy||disabled}>{text}</Cmd>
+ const codes=['US','CA','GB','HK','FR','DE','NL','CH','NO','RO']
+ const names=en?['United States','Canada','United Kingdom','Hong Kong','France','Germany','Netherlands','Switzerland','Norway','Romania']:['美国','加拿大','英国','中国香港','法国','德国','荷兰','瑞士','挪威','罗马尼亚']
+ const [manual,choose]=useState(null)
+ const pick=manual??(v.target>=0?v.target:v.best>=0?v.best:3)
+ const allowed=i=>v.available==null||v.available===-1||!!(v.available&(1<<i))
+ const online=['on','stillOn'].includes(v.status), stop=locked||v.busy
+ const verified=online&&v.country===codes[v.target]
+ const current=codes.indexOf(v.country)
+ const state=locked?(en?'Unavailable during play, Focus or preview':'游戏、专注或预览期间不可操作'):v.busy?(en?'Checking connection…':'正在处理，请稍候…'):!v.cli?(en?'Set up once':'首次使用需要安装连接组件'):v.status==='login'?(en?'Sign in to Windscribe once, then refresh':'首次需在 Windscribe 登录免费账号，完成后点刷新'):online?(verified?(en?'Exit verified':'出口已验证'):v.country&&v.country!=='??'?(en?'Connected · verify target region':'已连接 · 请核对实际出口'):(en?'Connected · exit unverified':'已连接 · 出口尚未验证')):v.status==='off'?(en?'Disconnected':'未连接'):(en?'Status unknown · refresh':'未确认连接状态，请刷新')
+ useEffect(()=>{if(v.cli&&!locked&&!v.busy)send('vpn:-1')},[v.cli,locked])
+ const canConnect=!stop&&v.cli&&allowed(pick)&&(online||v.status==='off')
  return <>
-  <p>{locked?(en?'Unavailable during a game or Focus, or in preview.':'游戏、专注期间或只读预览下不可切换。'):(en?'For browsing only. Changes the public exit, not account region. Disconnect before gaming.':'仅用于日常上网，改变出口 IP，不改变账号所属地区。请在开游戏前断开。')}</p>
-  <div className="regionStatus" role="status">{v.busy?(en?'Working…':'处理中…'):v.country?(en?'Detected exit · ':'检测到出口 · ')+v.country:status[v.status]||(en?'Choose a provider':'选择服务商')}</div>
-  <Line title="hide.me" detail={en?'Free without registration. Choose a free location in the official app.':'免注册免费方案。在官方客户端选择免费地区，无需填写节点。'}>{cmd(20,v.hide?(en?'Open':'打开'):(en?'Install':'安装'),false,true)}</Line>
-  <Line title="Windscribe" detail={en?'Sign in once in the official app. Free quota and availability apply.':'首次在官方客户端登录后可在这里选地区。免费额度与地区以服务商为准。'}>{cmd(21,v.wind?(en?'Open':'打开'):(en?'Install':'安装'))}</Line>
-  {v.cli&&<><div className="actions">{cmd(-1,en?'Refresh status':'刷新状态')}{cmd(-2,en?'Disconnect':'断开连接')}</div>
-   <div className="regionGrid">{names.map((name,i)=>cmd(i,name,v.status==='on'))}</div></>}
-  <Line title={en?'Check exit':'检查出口地区'} detail={en?'Sends a request to Cloudflare. Only the region code is shown.':'点击后访问 Cloudflare，仅显示地区代码，不保存公网 IP。'}>{cmd(24,en?'Check':'检查')}</Line>
-  <div className="actions">{cmd(22,'Windows VPN')}{v.wire&&cmd(23,'WireGuard')}{cmd(25,en?'hide.me site':'hide.me 官网')}{cmd(26,en?'Windscribe site':'Windscribe 官网')}</div>
-  <p>{en?'Install downloads a verified third-party installer. VPN providers handle routed traffic. Flux never imports keys or auto-connects.':'安装将下载经校验的第三方客户端，需确认系统安装提示。VPN 流量由所选服务商处理，Flux 不读取密钥，不自动连接。'}</p>
+ <section className="vpnHero">
+  <button className="vpnPower" data-on={online} disabled={stop||(v.cli&&!online&&!canConnect)} aria-label={online?(en?'Disconnect VPN':'断开 VPN'):(en?'Enable VPN':'开启 VPN')} onClick={()=>send('vpn:'+(!v.cli?21:online?-2:pick))}><Power size={36}/></button>
+  <strong className="regionStatus" role="status">{state}</strong>
+  <span>{en?'Current exit':'当前出口'} · {current>=0?names[current]:v.country||'—'}</span>
+  <small>{[v.usage&&((en?'Usage ':'已用 / 总量 ')+v.usage),online&&v.seconds>0&&((en?'Session ':'本次连接 ')+Math.floor(v.seconds/60)+'m '+v.seconds%60+'s'),v.requestMs>0&&((en?'Exit check ':'出口请求耗时 ')+v.requestMs+' ms')].filter(Boolean).join(' · ')}</small>
+  <div className="actions">
+   {!v.cli?<Cmd d={d} primary id="vpn:21" disabled={stop}>{en?'Install VPN component':'安装 VPN 组件'}</Cmd>:<>
+   {(!online||!verified||pick!==v.target)&&<Cmd d={d} primary disabled={!canConnect} id={'vpn:'+pick}>{online?(en?'Switch to ':'切换至 '):(en?'Connect to ':'开启 VPN · ')}{names[pick]}</Cmd>}
+   {online&&<Cmd d={d} primary={verified&&pick===v.target} disabled={stop} id="vpn:-2">{en?'Disconnect VPN':'断开 VPN'}</Cmd>}
+   <Cmd d={d} disabled={stop} id="vpn:-1">{en?'Refresh':'刷新状态'}</Cmd></>}
+  </div>
+ </section>
+ <Line title={en?'Free locations':'免费地区'} detail={en?'Windscribe · subject to quota and availability':'Windscribe · 可用性与额度以账号为准'}>{v.cli&&<Cmd d={d} id="vpn:24" disabled={stop}>{en?'Check exit':'检测出口'}</Cmd>}</Line>
+ <div className="regionGrid">{codes.map((c,i)=><button key={c} aria-pressed={i===pick} disabled={stop||!allowed(i)} onClick={()=>choose(i)}><small>{c}</small>{names[i]}{v.best===i&&<small>{en?'Best':'推荐'}</small>}</button>)}</div>
+ <p>{en?'Changes your public exit, not your account. Cloudflare checks the region after connecting. Disconnect before playing.':'连接后通过 Cloudflare 核对出口地区，不保存公网 IP。账号地区不会改变。进入游戏前请先断开。'}</p>
  </>
 }
 function NetworkHead({d,open,ask,lang}){
@@ -355,7 +369,7 @@ function Panel({id,d,open,ask,pref,change,lang,changeLang,commit,tone,selectTone
   {d.sharing?.endpoint&&!d.sharing.undecided&&<Line title={en?'Automatic match feedback':'赛后自动反馈'} detail={d.sharing.automatic?(en?'On · Turn off to cancel pending summaries.':'已开启 · 关闭后取消待发送的摘要。'):(en?'Off · Stays off until you choose to re-enable.':'已关闭 · 开启极限模式也不会重新打开。')}><Switch aria-label={en?'Automatic match feedback':'赛后自动反馈'} checked={d.sharing.automatic} disabled={d.readOnly} onCheckedChange={v=>{if(!v)send('share:{"action":"disable"}');else ask('enableFeedback')}}/></Line>}
   <FeedbackBox d={d} en={en} send={send}/>
   <Line title={en?'Restore Snapshot':'恢复快照'} detail={d.pending?(en?'Pending temporary settings detected.':'检测到待恢复的设置。'):d.active?(en?'End active session and revert temporary tweaks.':'结束当前会话并还原临时设置。'):(en?'No pending temporary changes.':'当前没有待恢复的更改。')}><Cmd d={d} id="restore" disabled={!d.active&&!d.pending}>{en?'Restore Now':'立即恢复'}</Cmd></Line>
-  <p>Flux Liquid {d.version||'11.0.0'}　·　Windows x64　·　Glisse</p></>
+  <p>Flux Liquid {d.version||'11.1.0'}　·　Windows x64　·　Glisse</p></>
  if(id==='ranking')return <><Line title={en?'Live Upload':'实时上传'} detail={d.topUp||(en?'Start Extreme Mode to inspect app flows.':'等待极限模式开始采样。')}/><Line title={en?'Live Download':'实时下载'} detail={d.topDown||(en?'Start Extreme Mode to inspect app flows.':'等待极限模式开始采样。')}/><p>{d.guard} {d.policy}</p><Line title={en?'NIC Download':'网卡下载'} detail={d.down}/><Line title={en?'NIC Upload':'网卡上传'} detail={d.up}/></>
  if(id==='probe')return <Probe d={d} en={en}/>
  if(id==='trial')return <>
@@ -523,6 +537,7 @@ function App(){
    <div className="mast">
      <Brand preview={d.readOnly} en={en}/>
      <div className="actions"><ColorWell tone={tone} select={selectTone} en={en}/><LightSwitch theme={theme} change={change} en={en}/>
+     <Button size="lg" icon={<ShieldCheck/>} onClick={e=>open('region',e)}>VPN{d.vpn?.status==='on'?' · ON':''}</Button>
      <Button size="lg" icon={<Settings2/>} aria-label={en?'Settings':'设置'} title={en?'Settings':'设置'} onClick={e=>open('settings',e)}/>
      <QuickMenu aria-label={en?'More actions':'更多操作'} items={[
       {label:d.fullscreen?(en?'Exit Full Screen':'退出全屏'):(en?'Full Screen':'全屏显示'),icon:<Maximize2/>,onSelect:()=>send('full')},

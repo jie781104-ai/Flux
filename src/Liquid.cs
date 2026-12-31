@@ -39,7 +39,7 @@ partial class Desktop {
         }catch(InvalidOperationException){}catch(System.Runtime.InteropServices.COMException){}
     }
     void AttachLiquid(){
-        W.Title="Flux 11.0  ·  "+(ReadOnlyMode?"只读预览":"游戏性能中心");
+        W.Title="Flux 11.1  ·  "+(ReadOnlyMode?"只读预览":"游戏性能中心");
         W.MinWidth=Math.Min(W.MinWidth,740);
         W.MinHeight=Math.Min(W.MinHeight,540);
         if(!ReadOnlyMode)W.WindowState=WindowState.Maximized;
@@ -122,7 +122,7 @@ partial class Desktop {
         if(p.Length>1&&!Int32.TryParse(p[1],out i))return;
         switch(p[0]){
             case "page":if(i>=0&&i<4)Switch(i);return;
-            case "lang":englishUI=(i==1);W.Title="Flux 11.0  ·  "+(ReadOnlyMode?(englishUI?"Read-Only Preview":"只读预览"):(englishUI?"Game Performance Center":"游戏性能中心"));return;
+            case "lang":englishUI=(i==1);W.Title="Flux 11.1  ·  "+(ReadOnlyMode?(englishUI?"Read-Only Preview":"只读预览"):(englishUI?"Game Performance Center":"游戏性能中心"));return;
             case "theme":if(dark!=(i==1)){Colors(i==1);browser.DefaultBackgroundColor=i==1?System.Drawing.Color.FromArgb(23,24,27):System.Drawing.Color.FromArgb(245,246,248);}return;
             case "full":FullScreen();return;
             case "escape":if(fullscreen)FullScreen();return;

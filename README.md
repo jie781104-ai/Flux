@@ -1,4 +1,4 @@
-# Flux 11.0.0 · Windows x64
+# Flux 11.1.0 · Windows x64
 
 把帧率、电脑负载和网络延迟放在同一条时间线上。对局卡顿时，可以逐秒对照电脑和网络发生了什么。
 
@@ -16,7 +16,7 @@
 
 **瞬移和上传保护**　打开「网络」查看上传保护状态。旧版如果保留了对照模式，可以点「一键启用」恢复探测和上传保护。前台对局期间，在原采样之间增加短间隔网关和双公网对照。只有持续上传伴随双公网异常且网关稳定时，才将风险信号交给下载器流量检查。短探测不纳入游戏丢包率。无线扫描实验默认关闭。路由器干扰、运营商线路和服务器纠正仍可能造成瞬移。
 
-**VPN 改地区**　在「网络 → VPN 改地区」使用，游戏和专注期间禁用。点击安装时下载并按固定 SHA-256 核验 [hide.me](https://hide.me/en/free-vpn) 或 [Windscribe](https://windscribe.com/features/use-for-free) 官方安装包，不附带驱动和共享账号。前者在官方客户端选免费地区。后者需先登录，支持官方 CLI 时可在 Flux 中选地区和断开。免费额度和节点以服务商为准。点击「检查出口地区」会请求 Cloudflare，Flux 仅显示地区代码。VPN 服务商会处理隧道流量。游戏前请在相应客户端确认断开，Flux 不会强制切断已有连接。出口 IP 不改变游戏账号、商店或付款地区。
+**11.1 · VPN 改地区**　点右上角 VPN，首次使用需允许安装 [Windscribe 官方客户端](https://windscribe.com/download) 并在该客户端登录一次[免费账号](https://windscribe.com/features/use-for-free)。之后直接在 Flux 中点选地区、开启、切换或断开。官方客户端提供后台隧道，Flux 不接收密码。可用地区、推荐及用量来自本机官方接口，可能延迟更新。连接、切换及刷新本次连接时通过 Cloudflare 核对出口，展示 HTTPS 请求耗时，不代表游戏延迟。仅出口符合所选地区才显示验证成功。VPN 会影响系统流量，不会更改账号地区。关闭 Flux 不会自动断开 VPN，游戏前请先断开。游戏或专注期间禁用操作。
 
 ## 10.2.0 · 赛后核对
 
@@ -92,7 +92,7 @@ Compare frame times, CPU load and public ping on a shared timeline. Download Flu
 
 Use F11 for fullscreen. Hover over either chart, click to freeze, use arrow keys to move and Esc to resume. Missing data stays blank. Public ping is separate from game latency. Frame capture currently targets VALORANT. Save work before applying optimizations and check the restoration status when a session ends.
 
-Flux 11 closes to the tray. Login startup is optional. Enable Auto-Start in Focus and allow the capture helper for per-map summaries and local checkpoints. Only confirmed background competition can trigger temporary helper priority changes. Short probes measure two public targets and the gateway, not the game server. In Network, VPN Region offers verified third-party installers and optional Windscribe CLI controls outside gameplay. Use the chosen provider's app to disconnect before playing. Exit checks contact Cloudflare only on request.
+Flux 11 closes to the tray. Login startup is optional. Enable Auto-Start in Focus and allow the capture helper for per-map summaries and local checkpoints. Only confirmed background competition can trigger temporary helper priority changes. Short probes measure two public targets and the gateway, not the game server. Flux 11.1 controls Windscribe through its official CLI. Install and sign in once, then use the VPN button to connect, switch or disconnect before gaming. Cloudflare verifies the exit after connection and on refresh. Closing Flux leaves the VPN active.
 
 Fresh installs default to upload protection with Network comparison off. Existing preferences are kept. The local session report checks wireless disconnect timestamps after play. The replay highlights the slowest contiguous five-second window. Neither extra field is submitted. If movement snaps back or game ping rises, compare the same server with Network comparison enabled under the lightning button. This keeps frame optimizations while pausing probes, app traffic measurement, wireless adjustments and upload limits during Extreme. Compare in-game RTT jitter, incoming and outgoing loss and frame time.
 

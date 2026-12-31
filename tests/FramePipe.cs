@@ -36,7 +36,7 @@ static class FramePipe {
             var rows=(List<Frame>)typeof(Capture).GetField("frames",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(cap);
             if(rows.Count!=Count||cap.Parsed!=Count)throw new Exception("missing");
             for(int i=0;i<Count;i++)if(rows[i].Tick!=90000000000L+40000L*i||rows[i].Chain!="4321|0x000ABC"||rows[i].Ms!=4||rows[i].Dropped!=i%2)throw new Exception("mismatch");
-            if(report)Console.WriteLine("{0},{1:F3},{2:F4},{3},{4}",fast?"11.0.0":"line-events",timer.Elapsed.TotalMilliseconds,cpu,bytes,rows.Count);
+            if(report)Console.WriteLine("{0},{1:F3},{2:F4},{3},{4}",fast?"11.1.0":"line-events",timer.Elapsed.TotalMilliseconds,cpu,bytes,rows.Count);
         }
     }
     static void Main(string[] args){
