@@ -19,8 +19,8 @@
 <div class="intro">
 <h1 class="ts-title"><span data-en="Frame drop">是掉帧，</span><br><span data-en="or lag?">还是延迟？</span></h1>
 <p data-en="Review frame times and network latency in sync. Find the moment your game started to stutter.">把帧时间和网络延迟放在同一条时间线上，回看游戏卡住的那一秒。</p>
-<a class="ts-button download" href="./Flux-Setup.exe" download="Flux-Setup.exe"><svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span data-en="Download for Windows">下载 Windows 版</span></a>
-<small data-en="11.1.0  ·  Windows x64">11.1.0  ·  Windows x64</small>
+<a class="ts-button download" href="https://github.com/jie781104-ai/Flux/releases/latest/download/Flux-Setup.exe" download="Flux-Setup.exe"><svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span data-en="Download for Windows">下载 Windows 版</span></a>
+<small data-en="15.0.0  ·  Windows x64">15.0.0  ·  Windows x64</small>
 </div>
 <div class="previews"><div class="compare" style="--pos:44%">
 <img src="media/zh-night.jpg" data-shot="night.jpg" alt="Flux · Midnight" fetchpriority="high">
@@ -48,13 +48,14 @@
 <p class="muted" data-en="Game automation and capture currently target VALORANT. Some features require administrator privileges.">当前游戏识别和帧率采样面向《无畏契约》。部分调优项目需要管理员权限。</p></div>
 <figure><img loading="lazy" src="media/zh-focus.png" data-shot="focus.png" alt="Game Focus"></figure></div></section>
 <section id="install" class="wrap pair"><div><h2 data-en="Start with one file">只需一个安装文件</h2>
-<p data-en="For 64-bit Windows with WebView2 and .NET Framework 4.8. This preview is unsigned. Verify the file source and checksum before running it.">适用于 64 位 Windows，需 WebView2 和 .NET Framework 4.8。体验版尚未签名，请核对文件来源和校验值后再运行。</p>
-<a class="download ts-button" href="./Flux-Setup.exe" download="Flux-Setup.exe" data-en="Download Flux">下载 Flux</a>
-<a class="checksum" href="./SHA256SUMS.txt" download data-en="SHA-256 checksum">SHA-256 校验文件</a></div>
-<ol><li data-en="Download Flux-Setup.exe. No zip file to unpack.">下载 Flux-Setup.exe，无需解压。</li>
+<p data-en="For 64-bit Windows with WebView2 and .NET Framework 4.8. The installer has no Windows publisher certificate. Verify the file source and checksum before running it.">适用于 64 位 Windows，需 WebView2 和 .NET Framework 4.8。安装包没有 Windows 发布者证书，请核对文件来源和校验值后再运行。</p>
+<a class="download ts-button" href="https://github.com/jie781104-ai/Flux/releases/latest/download/Flux-Setup.exe" download="Flux-Setup.exe" data-en="Download Flux">下载 Flux</a>
+<a class="checksum" href="https://github.com/jie781104-ai/Flux/releases/latest/download/SHA256SUMS.txt" download data-en="SHA-256 checksum">SHA-256 校验文件</a></div>
+<ol><li data-en="Already using 11.1? Open Flux after gaming, click Update now, and let it restart.">已有 11.1？结束游戏后打开 Flux，点「立即更新」，等待自动重启。</li><li data-en="Download Flux-Setup.exe. No zip file to unpack.">下载 Flux-Setup.exe，无需解压。</li>
 <li data-en="Quit an older version from the tray. Run the installer and click Install now.">先从托盘退出旧版，双击安装包，点「一键安装」。</li>
 <li data-en="Open Flux from your desktop. Try Wi-Fi Check on the overview screen.">桌面打开 Flux，在概览页试试「无线检测」。</li></ol></section>
 <section id="release" class="wrap"><h2 data-en="What’s new">版本更新</h2>
+<article><strong>15.0.0</strong><p data-en="Adaptive Wi-Fi protection for repeated receive gaps, earlier CPU and memory relief for background contention, and restored Round 0 tracking for completed Team Deathmatch games.">新增自适应 Wi-Fi 保护，反复收包停顿时按条件介入。游戏繁忙时提前让后台程序让出处理器和内存资源。修复团队竞技 Round 0 漏录。</p></article>
 <article><strong>11.1.0</strong><p data-en="Select a free region, connect, verify your exit and disconnect from the VPN control in Flux. Requires Windscribe and a free account.">右上角 VPN 可选地区、连接、切换和断开，连接后核对实际出口。首次需安装 Windscribe 并登录免费账号。</p></article>
 <article><strong>11.0.0</strong><p data-en="Per-match summaries, capture recovery, background CPU relief and short network probes. Optional VPN region tools are separate from gaming.">每局单独统计，采集中断后自动重试。减少后台 CPU 争用，检查短时网络波动。VPN 改地区独立于游戏专注。</p></article>
 <article><strong>10.2.0</strong><p data-en="Extreme Mode stays on through stutters. Review confirmed changes after play, compare ready maps, and check your wheel in Settings. Update in Flux from 10.1.">极限模式不再因掉帧或网络波动提前结束。地图就绪后采样，赛后核对调整影响。设置里新增滚轮复测。10.1 起可在应用内更新。</p></article>
