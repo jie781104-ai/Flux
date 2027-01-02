@@ -50,6 +50,13 @@ export function FeedbackBox({d,en,review=false,send}){
  const [okay,agree]=useState(false),[confirm,ask]=useState(''),a=d.sharing||{},s=d.matchStats
  const tr=(a,b)=>en?b:a
  const change=(k,v)=>{agree(false);set({...form,[k]:v})}
+ const modified=!!(form.note||form.attach||form.scene!=='unknown'||form.problem!=='unspecified'||form.outcome!=='unknown'||confirm||okay)
+ useEffect(()=>{
+   if(!modified)return
+   const slot=review?1:2
+   send('retain:'+slot)
+   return ()=>send('release:'+slot)
+ },[modified,review])
  const attach=!!(s&&form.attach)
  const at=attach&&review&&d.analysis.series?.some(b=>b.Index===d.analysis.pick)?d.analysis.pick:-1
  const body={...form,at,attach,revision:d.reportRevision}

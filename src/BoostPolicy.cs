@@ -70,6 +70,13 @@ sealed class GameQos {
     readonly Dictionary<string,long> rates=new Dictionary<string,long>();
     readonly Dictionary<string,double> demand=new Dictionary<string,double>();
     readonly Dictionary<string,int> rest=new Dictionary<string,int>();
+    public static bool AutoCandidate(string app){
+        return !String.Equals(app,"chrome",StringComparison.OrdinalIgnoreCase)&&!String.Equals(app,"msedge",StringComparison.OrdinalIgnoreCase)
+            &&Allowed.Any(v=>String.Equals(v,app,StringComparison.OrdinalIgnoreCase));
+    }
+    public static long MeasuredRate(double up){
+        return up>=.30&&up<.85?(long)(Math.Max(.16,up*.55)*1000000):TargetRate(up);
+    }
     public static long TargetRate(double up){
         // Measured Mbps, conservative starting cap. Changes are verified against ActiveStore.
         return (long)(Math.Max(.512,Math.Min(4.0,up*.60))*1000000);
@@ -87,7 +94,7 @@ sealed class GameQos {
             var row=rows.FirstOrDefault(x=>String.Equals(x.App,name,StringComparison.OrdinalIgnoreCase));
             n=steady[name]=calm?n+1:0;
             z=quiet[name]=calm&&(row==null||row.Up<.12)?z+1:0;
-            if(n>=18&&tightened.Contains(name))return Array.IndexOf(Allowed,name);
+            if(n>=18&&tightened.Contains(name)&&rates[name]>160000)return Array.IndexOf(Allowed,name);
             if(n>=45||n>=30&&z>=15){release=true;return Array.IndexOf(Allowed,name);}
         }
         return -1;
@@ -111,6 +118,7 @@ sealed class GameQos {
         else Failed.Add(name);
         return ok;
     }
+    public void ClearSamples(){if(windows.Count!=0)windows.Clear();}
     public int Detect(List<Flow> rows,bool loss=false){
         int match=-1;double high=0;
         for(int i=0;i<Allowed.Length;i++){
@@ -121,13 +129,31 @@ sealed class GameQos {
             Queue<double> q;
             if(!windows.TryGetValue(name,out q))windows[name]=q=new Queue<double>();
             var row=rows.FirstOrDefault(x=>String.Equals(name,x.App,StringComparison.OrdinalIgnoreCase));
-            q.Enqueue(row==null?0:row.Up);
+            q.Enqueue(row==null||row.StaleUp?0:row.Up);
             if(q.Count>4)q.Dequeue();
             // Volume alone is not congestion. Never start a policy process solely for a busy download.
             // Ignore stale upload history when the uploader has already gone idle.
-            if(loss&&row!=null&&row.Up>.2&&q.Count==4&&q.Count(v=>v>.2)>=2&&q.Average()>=.75&&q.Average()>high){
-                match=i;high=q.Average();demand[name]=high;
+            if(!loss||row==null||row.StaleUp||row.Up<=.2)continue;
+            // An already validated dual-WAN signal can arrive during the first four seconds.
+            // Require two recent large transfers or the established four-sample rule.
+            double rate=0;
+            if(q.Count>=2&&row.Up>=2){
+                double prior=q.ElementAt(q.Count-2);
+                if(prior>=2)rate=Math.Min(prior,row.Up);
             }
+            if(q.Count>=3&&row.Up>=.30&&q.Skip(q.Count-3).All(v=>v>=.30))rate=Math.Max(rate,Math.Min(row.Up,q.Skip(q.Count-3).Average()));
+            if(q.Count==4&&q.Count(v=>v>.2)>=2&&q.Average()>=.75)rate=Math.Max(rate,q.Average());
+            if(rate>high){match=i;high=rate;demand[name]=high;}
+        }
+        if(match>=0){
+            // Do not apply a game-wide congestion signal to a minor uploader.
+            double total=0,lead=0;
+            foreach(var item in rows){
+                if(item.StaleUp||item.Up<=0)continue;
+                total+=item.Up;
+                if(String.Equals(item.App,Allowed[match],StringComparison.OrdinalIgnoreCase))lead+=item.Up;
+            }
+            if(lead<.48*total)return -1;
         }
         return match;
     }
@@ -136,12 +162,12 @@ sealed class GameQos {
         string app=Allowed[i];
         bool first=attempted.Add(app);
         if(!first&&(!loss||!Applied.Contains(app)))return false;
-        if(!first&&!tightened.Add(app))return false;
+        if(!first&&tightened.Contains(app))return false;
         steady[app]=quiet[app]=0;
         if(first)policies[app]="FluxGame-"+Guid.NewGuid().ToString("N");
         string key=policies[app];
-        double measured;long rate=first?(loss&&demand.TryGetValue(app,out measured)?TargetRate(measured):1000000):Math.Max(512000,rates[app]/2);
-        if(!first&&rate>=rates[app])return false;
+        double measured;long rate=first?(loss&&demand.TryGetValue(app,out measured)?MeasuredRate(measured):1000000):Math.Max(rates[app]<512000?160000:512000,rates[app]/2);
+        if(!first){tightened.Add(app);if(rate>=rates[app])return false;}
         bool good=false;
         try{
             var options=Options(key);

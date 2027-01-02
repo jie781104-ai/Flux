@@ -12,11 +12,12 @@ namespace Flux {
 partial class Desktop {
     const string Preferences=@"Software\FluxDesktop\Preferences";
     readonly RadioLease gameRadio=new RadioLease();
+    readonly DownloadLease gameDownloads=new DownloadLease();
     const string Launch="开启极限游戏模式",Finish="结束并恢复";
     Guard guard;
     PlayLog run;
     TextBlock coreStatus,heatStatus,guardState,netGuard,activity,loadInfo,topUp,topDown,gameReady;
-    CheckBox quietNet,smartLimit,allowSync,yieldApps,scanLease;
+    CheckBox quietNet,smartLimit,allowSync,yieldApps,scanLease,streamGuard,downloadGuard,memoryYield,ecoYield;
     Button reports;
     bool finishing,exitSoon,inspecting,manualResume;
     DateTime checkNext;
@@ -56,8 +57,12 @@ partial class Desktop {
         try{
             using(var k=Registry.CurrentUser.CreateSubKey(Preferences)){
                 k.SetValue("QuietNetwork",quietNet.IsChecked==true?1:0,RegistryValueKind.DWord);
+                k.SetValue("DownloadGuard13",downloadGuard.IsChecked==true?1:0,RegistryValueKind.DWord);
+                k.SetValue("StreamGuard12",streamGuard.IsChecked==true?1:0,RegistryValueKind.DWord);
                 k.SetValue("ScanTrial",scanLease.IsChecked==true?1:0,RegistryValueKind.DWord);
                 k.SetValue("AutoLimit",smartLimit.IsChecked==true?1:0,RegistryValueKind.DWord);
+                k.SetValue("MemoryYield14",memoryYield.IsChecked==true?1:0,RegistryValueKind.DWord);
+                k.SetValue("EcoYield14",ecoYield.IsChecked==true?1:0,RegistryValueKind.DWord);
                 k.SetValue("YieldApps",yieldApps.IsChecked==true?1:0,RegistryValueKind.DWord);
                 k.SetValue("PauseClients",allowSync.IsChecked==true?1:0,RegistryValueKind.DWord);
             }
@@ -65,6 +70,7 @@ partial class Desktop {
 #endif
     }
     void LoadAuto(){
+        LoadFrameTarget();
 #if !QA
         if(!demo)try{
             using(var k=Registry.CurrentUser.OpenSubKey(Preferences)){
@@ -73,14 +79,18 @@ partial class Desktop {
                 wifiAuto=choiceFor("DetectOffline",false);
                 autoRecover=choiceFor("RecoverOffline",false);
                 quietNet.IsChecked=k!=null&&Object.Equals(k.GetValue("QuietNetwork"),1);
+                streamGuard.IsChecked=choiceFor("StreamGuard12",true);
+                downloadGuard.IsChecked=choiceFor("DownloadGuard13",false);
                 scanLease.IsChecked=k!=null&&Object.Equals(k.GetValue("ScanTrial"),1);
                 smartLimit.IsChecked=choiceFor("AutoLimit",true);
+                memoryYield.IsChecked=choiceFor("MemoryYield14",true);
+                ecoYield.IsChecked=choiceFor("EcoYield14",false);
                 yieldApps.IsChecked=choiceFor("YieldApps",true);
                 allowSync.IsChecked=choiceFor("PauseClients",false);
             }
         }catch{}
 #endif
-        foreach(var box in new[]{quietNet,smartLimit,allowSync,yieldApps,scanLease}){box.Checked+=(o,e)=>RememberOptions();box.Unchecked+=(o,e)=>RememberOptions();}
+        foreach(var box in new[]{quietNet,smartLimit,allowSync,yieldApps,scanLease,streamGuard,downloadGuard,memoryYield,ecoYield}){box.Checked+=(o,e)=>RememberOptions();box.Unchecked+=(o,e)=>RememberOptions();}
         auto.Checked+=(o,e)=>RememberAuto();auto.Unchecked+=(o,e)=>RememberAuto();
     }
     static string Rank(List<Flow> flows,bool sent){
@@ -96,6 +106,7 @@ partial class Desktop {
             case 'A':log.Authorized=true;guardState.Text=body;break;
             case 'T':if(!finishing)log.Mark(body);return;
             case 'C':log.CpuChecked=body;loadInfo.Text=body;notice.Text+="\n"+body;break;
+            case 'I':log.ShortResult=body;log.Log(body);AddReceipt(body);receiptRevision++;return;
             case 'H':log.Interruptions++;log.Source=body;break;
             case 'S':
                 log.Source=body;
@@ -113,13 +124,26 @@ partial class Desktop {
                 break;
             case 'P':break;
             case 'E':log.Stopped=true;guardState.Text=body;break;
+            case 'Z':log.GamePath.Incomplete=true;return;
+            case 'V':
+                if(log.Live&&!log.Practice&&!log.Quiet)log.GamePath.Read(body,log.From,Stopwatch.GetTimestamp(),log.SceneId);
+                return;
+            case 'U':
+                if(log.Live&&!log.Practice&&!log.Quiet)log.Cadence.Read(body,log.From,Stopwatch.GetTimestamp());
+                return;
             case 'R':
                 var flows=new List<Flow>();
+                long batchEnd=0;
+                if(body.StartsWith("@",StringComparison.Ordinal)){
+                    int at=body.IndexOf(';');if(at<2||at>21||!long.TryParse(body.Substring(1,at-1),out batchEnd))return;
+                    body=body.Substring(at+1);
+                }
                 foreach(var item in body.Split(';')){
                     var col=item.Split('|');long up,down;
-                    if(col.Length==3&&long.TryParse(col[1],out up)&&long.TryParse(col[2],out down))flows.Add(new Flow{App=col[0],Up=up/1e6,Down=down/1e6});
+                    if((col.Length==3||col.Length==4&&col[3].Length==2)&&long.TryParse(col[1],out up)&&long.TryParse(col[2],out down))
+                        flows.Add(new Flow{App=col[0],Up=up/1e6,Down=down/1e6,StaleUp=col.Length==4&&col[3][0]!='0',StaleDown=col.Length==4&&col[3][1]!='0'});
                 }
-                log.Track(flows);
+                log.Track(flows);log.TransferEnd=batchEnd;
                 if(W.IsActive){topUp.Text=Rank(flows,true);topDown.Text=Rank(flows,false);}
                 return;
             case 'F':
@@ -132,7 +156,9 @@ partial class Desktop {
                 long span=0;foreach(int v in us)span+=v;
                 if(!log.Accept(match,tick,span))return;
                 log.TrackSlice(us,tick);
+                log.TrackHot(us,tick,span);
                 log.SceneTrace.Push(us,tick,log.During,false,parts[2],match);
+                log.CompleteSeconds();
                 if(!finishing&&trial==null)Adapt(log,us,tick,match);
                 if(trial!=null&&profile>0&&log.Practice&&tick>trialStart&&tick-(long)(us.Sum(v=>(long)v)*Stopwatch.Frequency/1e6)>=trialStart){
                     trial.Push(us,tick,log.During,true,parts[2]);
@@ -190,7 +216,7 @@ partial class Desktop {
 #endif
         int force=limitOnOptimize.IsChecked==true&&limitApp.SelectedIndex>=0?
             Array.IndexOf(GameQos.Allowed,Path.GetFileNameWithoutExtension(UploadLimit.Apps[limitApp.SelectedIndex])):-1;
-        guard=new Guard{AllowYield=yieldApps.IsChecked==true,QuietNetwork=log.Quiet};
+        guard=new Guard{ProbeMode=log.ShortRequested?0:log.ShortTest,AllowYield=yieldApps.IsChecked==true,QuietNetwork=log.Quiet};
         guard.Begin(line=>{if(!W.Dispatcher.HasShutdownStarted)W.Dispatcher.BeginInvoke(new Action(()=>Receive(log,line)));},!log.Quiet&&smartLimit.IsChecked==true,log.Quiet?-1:force,true);
         if(log.Live)guard.SetLive(true);
         int result=await guard.Job;
@@ -201,10 +227,10 @@ partial class Desktop {
         var reason=result==1223?"未获管理员授权":"管理员监测已停止（"+result+"）";
         guardState.Text=reason;netGuard.Text=log.Quiet?"仍保留网络对照，不主动探测。":"保留整机网络探测，未启用自动限速。";
         log.Log(reason);AddReceipt(reason);receiptRevision++;UpdateSummary();
-        Tell("基础性能设置仍生效",reason+"。应用流量、自动限速、处理器增强和自动测帧不可用。",true);
+        Tell("基础性能设置仍生效",reason+"。应用流量、自动限速、处理器增强和自动测帧不可用。已开启的普通权限后台让出仍可生效。",true);
     }
     void SetBusy(bool active){
-        foreach(var control in new Control[]{record,networkOptimize,limitApp,limitButton,limitOnOptimize,quietNet,scanLease,smartLimit,allowSync,yieldApps,compareButton,choice})
+        foreach(var control in new Control[]{record,networkOptimize,limitApp,limitButton,limitOnOptimize,quietNet,scanLease,streamGuard,downloadGuard,smartLimit,allowSync,yieldApps,memoryYield,ecoYield,compareButton,choice})
             if(control!=null)control.IsEnabled=!active;
         if(active)record.Content="自动测帧";
         else record.Content=Label("perf","帧率采样","Ink");
@@ -228,18 +254,22 @@ partial class Desktop {
         ResetComparison();lastLinkEvidence="";extreme=true;wallpaperChecked=false;
         pressureOn=false;
         var log=run=new PlayLog{Quiet=quietNet.IsChecked==true||regionBusy||s!=null&&s.Tunnel,Device=hw.Cpu+"  ·  "+hw.Gpu+"  ·  "+hw.Memory,Screen=hw.Video};
+        log.ShortTest=probeNext;probeNext=0;
+        log.Low.Configure(fpsTarget,hw.Modes==null?0:hw.Modes.Current);
         log.UploadEnabled=!log.Quiet&&smartLimit.IsChecked==true;
         log.Before.AddRange(WindowData(30).AsEnumerable().Reverse().TakeWhile(x=>s!=null&&x.Link==s.Link).Reverse());
         bool playing=Sensors.Running(Sensors.Game);
         log.Seen=playing;
         var settings=session.Start(false,false,false,false,playing);
         settings+="\n保留原有电源方案、无线策略、游戏优先级、时钟、PCIe、游戏模式与录制设置。";
-        settings+="\n先采集本局基线，再按负载决定是否介入。";
+        settings+="\n先采集本局基线，再按负载决定是否介入。慢帧参考 "+log.Low.Target+" FPS，仅用于判断，不更改限帧。";
+        if(log.ShortTest>0)settings+="\n仅本次 · "+(log.ShortTest==1?"线程调度":"逐帧 GPU")+"短测，额外采样约 8 秒。该局请独立对照。";
         report=null;recent.Clear();EstimateUI();
         if(s!=null&&s.Tunnel)settings+="\n检测到隧道出口，已禁用本次网络调优。请在游戏外断开 VPN。";
         if(log.Quiet)settings+="\n网络对照中，不探测公网、不调整无线策略或应用限速。";
         else{
             settings+="\n开启网关与双公网对照。"+(smartLimit.IsChecked==true?"仅持续争抢上传并伴随外网波动时才限制已知下载器。":"自动限速已关闭。");
+            if(streamGuard.IsChecked==true)settings+="\nWi-Fi 对局保护待命，强信号下反复出现本地波动或独立收包停顿时启用。已生效的保护可跨同局回合间隙。";
             settings+=scanLease.IsChecked==true?"\n无线实验已启用，信号强且在游戏前台时尝试暂停后台扫描。":"\n保留无线扫描和驱动设置。";
         }
         log.Log(settings);SetBusy(true);ProfileUI();PresentStudy(log.Trace,true);
@@ -259,12 +289,15 @@ partial class Desktop {
         if(!playing||!YieldGroup.InFront())AutoInspect(log,true);
         else activity.Text="游戏前台运行中，暂缓完整后台扫描。";
     }
-    void TryWallpaper(PlayLog log){
+    void TryWallpaper(PlayLog log,int targetPid=0,long targetBorn=0){
         if(manualResume||wallpaperChecked)return;
 #if QA
         wallpaperChecked=true;return;
 #else
-        var note=PauseWallpaper();
+        int prior=pauses.ActiveCount;
+        var note=PauseWallpaper(targetPid,targetBorn);
+        if(targetPid>0&&pauses.ActiveCount>prior)log.Budget.EarlyWalls++;
+        if(targetPid>0)note="持续检测到动态壁纸与高负载游戏线程并行运行 · "+note;
         activity.Text=note;log.Log(note);AddReceipt(note);
 #endif
     }
@@ -331,14 +364,47 @@ partial class Desktop {
             run.Log(run.Stage(false));pressureOn=false;
             if(guard!=null)guard.Pressure(false);
         }
-        bool inFront=run.Live&&s.Game&&YieldGroup.InFront();
-        run.Bursts.Tick(s,inFront&&!s.Tunnel&&!run.Quiet&&!ReadOnlyMode&&!demo);
-        string radioNote=gameRadio.Step(s,scanLease.IsChecked==true&&!s.Tunnel&&inFront&&!run.Quiet&&!ReadOnlyMode&&s.Target!=""&&Power.AC);
-        if(radioNote!=""){run.Log(radioNote);AddReceipt(radioNote);}
+        bool playingHere=s.Game&&s.Scene!=null&&(run.Live||s.Scene.Intermission)&&YieldGroup.InFront();
+        bool inFront=run.Live&&playingHere;
+        bool radioOk=!s.Tunnel&&playingHere&&!run.Practice&&!run.Quiet&&!ReadOnlyMode&&!demo&&s.Target!=""&&Power.AC&&trial==null;
+        if(!radioOk||run.During.Count>0&&run.During[run.During.Count-1].Link!=s.Link)run.GamePath.Disarm();
+        bool rxGap=run.GamePath.RxEvidence(s.Tick);
+        run.Bursts.Tick(s,playingHere&&!s.Tunnel&&!run.Quiet&&!ReadOnlyMode&&!demo,rxGap);
+        bool wifiTrigger=run.WifiRisk.Observe(s,radioOk&&streamGuard.IsChecked==true,rxGap);
+        if(radioOk&&streamGuard.IsChecked==true&&run.Bursts.LocalRisk(s,rxGap))wifiTrigger=true;
+        bool useMedia=radioOk&&streamGuard.IsChecked==true;
+        string denied=streamGuard.IsChecked!=true?"保护开关已关闭":s.Tunnel?"检测到隧道":
+            !playingHere?"游戏不在前台":run.Quiet?"网络对照已开启":!Power.AC?"当前未插电":"不满足前台策略";
+        var media=run.GamePath.Media;
+        bool request=media.Evaluate(s,useMedia,wifiTrigger,run.Trace,run.GamePath.Incomplete,gameRadio.MediaActive,denied);
+        string radioNote=gameRadio.Step(s,radioOk&&scanLease.IsChecked==true,useMedia,request);
+        media.Result(gameRadio);
+        run.WifiTime.Observe(s.Tick,gameRadio.Active,gameRadio.Bridging,gameRadio.MediaActive);
+        if(radioNote!=""){
+            if(gameRadio.JustApplied&&!run.Practice){
+                run.Mark("wifi");
+                if(gameRadio.MediaActive)radioNote+=" · "+media.LastCause+"。仅试用无线保护，不能据此断定原因。";
+            }
+            run.Log(radioNote);AddReceipt(radioNote);receiptRevision++;
+        }
+        bool eligible=radioOk&&run.Authorized&&!run.Warn&&!run.GamePath.Incomplete&&inFront;
+        run.QueueLoad.Observe(s,eligible,rxGap,run.Current,run.FlowAt,radioOk&&run.Authorized&&!run.Warn&&!run.GamePath.Incomplete);
+        bool pulses=run.QueueLoad.CheckPulses(s,eligible&&run.UploadEnabled,run.During,run.Current,run.TransferEnd);
+        if(pulses&&run.QueueLoad.Pulses.Requests==1){
+            string pulse="同一下载器反复抢占上传，网关稳定、双公网同步变慢，正在复核当前上传。";
+            run.Log(pulse);AddReceipt(pulse);receiptRevision++;
+        }
+        string downloadNote=gameDownloads.Step(s,eligible&&downloadGuard.IsChecked==true&&!manualResume,
+            run.QueueLoad.Download?run.QueueLoad.Source:"");
+        if(downloadNote!=""){
+            if(gameDownloads.JustApplied)run.Mark("download");
+            run.Log(downloadNote);AddReceipt(downloadNote);receiptRevision++;
+        }
         if(!s.Game&&relief.Count>0)ReleaseHelpers();
         if(s.Game){
             if(!run.Seen){run.Seen=true;checkNext=DateTime.UtcNow;}
             run.During.Add(s);
+            run.AlignHot(s.Work==null?s.Tick:s.Work.End);
             run.Checkpoint(previousScene!=run.SceneId);
             if(run.Quiet){
                 run.passive.Observe(s);
@@ -346,8 +412,8 @@ partial class Desktop {
                 pressureOn=false;
                 if(guard!=null){guard.Pressure(false);guard.Calm(true);}
             }else if(run.Live)CheckPressure(s);
-            ProtectFight(run,s,inFront);
-            if(run.Live&&DateTime.UtcNow>=checkNext&&!inspecting&&!YieldGroup.InFront()){
+            ProtectFight(run,s,inFront,playingHere&&!inFront);
+            if(run.Live&&DateTime.UtcNow>=checkNext&&!inspecting&&!inFront){
                 checkNext=DateTime.UtcNow.AddSeconds(30);
                 AutoInspect(run,false);
             }
@@ -355,16 +421,9 @@ partial class Desktop {
         if(W.IsActive)UpdateSummary();
     }
     void CheckPressure(Sample s){
-        int n=Math.Min(89,run.During.Count-1);
-        var slice=new List<Sample>(n+1);
-        for(int j=run.During.Count-2;j>=run.During.Count-1-n;j--){
-            var h=run.During[j];if(h.Scene==null||!h.Scene.Ready||h.Scene.Id!=run.SceneId)break;
-            slice.Add(h);
-        }
-        slice.Reverse();
-        slice.Add(s);
-        var health=new LinkWatch(slice);
+        var health=new LinkWatch(run.During,run.SceneId,true);
         if(health.Spikes>0||health.Jitter>=9)run.HighDelaySamples++;
+        if(health.QueueRisk)run.QueueSignals++;
         if(s.Id==""||health.State=="两条探测同时中断")run.OutageSamples++;
         if(run.During.Count>1&&run.During[run.During.Count-2].Link!=s.Link)run.LinkChanges++;
         if(health.State!=run.LinkState){
@@ -376,10 +435,16 @@ partial class Desktop {
 #else
         if(guard!=null)guard.Calm(health.Calm);
 #endif
-        if(run.Bursts.Pressure(s)){health.Pressure=true;if(guard!=null)guard.Calm(false);}
+        if(run.QueueLoad.Upload||run.Bursts.Pressure(s)){health.Pressure=true;if(guard!=null)guard.Calm(false);}
+        if(s.Errors!=0||s.Lan<0||s.Tunnel||s.Wifi&&(s.Signal>=0||s.Signal< -70)||s.Id==""||s.Target==""||
+            run.Practice||run.GamePath.Incomplete||s.Down>=4&&s.Up<Math.Max(.6,s.Down*.055))health.Pressure=false;
+        if(guard!=null)guard.Pressure(health.Pressure&&run.UploadEnabled);
+        if(run.QueueLoad.LocalBusy&&run.QueueLoad.LocalWindows==1){
+            string local="Wi-Fi 网关与双公网反复同时升高，已核对主要"+(run.QueueLoad.Upload?"上传":"下载")+"来源 "+run.QueueLoad.Source+"。实际操作见执行记录。";
+            run.Log(local);AddReceipt(local);receiptRevision++;
+        }
         if(pressureOn!=health.Pressure){
             pressureOn=health.Pressure;if(pressureOn)run.PressureSeen=true;
-            if(guard!=null)guard.Pressure(pressureOn);
             if(pressureOn)run.Log(smartLimit.IsChecked==true?"网络异常伴随上传，开始核对下载器流量。":"网络异常伴随上传，自动限速已关闭。");
         }
     }

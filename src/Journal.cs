@@ -45,11 +45,24 @@ sealed partial class PlayLog {
     public string RecoverySummary(bool en){
         var b=new StringBuilder();
         b.AppendLine((en?"Stream breaks · ":"采集中断次数 · ")+Interruptions+(en?" · gaps excluded":" · 空缺不补帧"));
+        b.AppendLine(Budget.Report(en));
+        if(Rounds.Count>0)b.AppendLine(RoundLine(en));
+        if(!Quiet){
+            b.AppendLine(WifiTime.Report(en));
+            b.AppendLine(GamePath.Media.Report(en,true));
+            b.AppendLine(QueueLoad.Report(en));
+            b.AppendLine(GamePath.Report(Trace,en,During));
+            b.AppendLine(Cadence.Summary(Trace,en));
+        }
         b.Append(Bursts.Report(en));
         foreach(var pair in Matches){
             var f=pair.Value;
+            b.Append("\n").Append(SceneName(pair.Key,en)).Append(en?" · segment ":" · 段 ").Append(pair.Key);
             b.AppendFormat(en?"\n{0:HH:mm:ss} · Match · {1:0.0}s · {2:0.0} FPS · 1% Low {3} · >16.67 ms × {4}":
                 "\n{0:HH:mm:ss} · 实战 · {1:0.0} 秒 · {2:0.0} FPS · 1% Low {3} · 超过 16.67 ms 共 {4} 帧",started[pair.Key],f.Duration/1e6,f.Average,Plot.F(f.Low,"0.0"),f.Severe);
+            b.Append(" · 0.1% Low ").Append(Plot.F(f.Tail(1000),"0.0")).Append(" FPS");
+            b.Append("\n").Append(HotSummary(pair.Key,en));
+            b.Append("\n").Append(Caps.Describe(pair.Key,en));
         }
         return b.ToString();
     }
@@ -68,14 +81,16 @@ sealed partial class PlayLog {
         if(finished||!Seen||(!force&&now<next)||pending!=null&&!pending.IsCompleted)return;
         next=now+20*Stopwatch.Frequency;
         // Copy histograms on the dispatcher, sort only on the writer thread.
-        var lines=Matches.Select(pair=>new {at=started[pair.Key],frames=pair.Value.Snapshot()}).ToArray();
+        var lines=Matches.Select(pair=>new {at=started[pair.Key],frames=pair.Value.Snapshot(),title=SceneName(pair.Key,false)}).ToArray();
         var practice=PracticeTrace.Stat.Snapshot();
-        string header="Flux 11 · "+Start.ToString("yyyy-MM-dd HH:mm:ss")+" → "+DateTime.Now.ToString("HH:mm:ss")+
-            "\r\n未结算快照 · 只包含已收到的前台帧。中断次数 "+Interruptions+"\r\n"+CaptureState(false)+"\r\n"+Bursts.Report(false)+"\r\n"+PacketSummary(false);
+        var completed=Rounds.ToList();
+        string header="Flux 15 · "+Start.ToString("yyyy-MM-dd HH:mm:ss")+" → "+DateTime.Now.ToString("HH:mm:ss")+
+            "\r\n未结算快照 · 只包含已收到的前台帧。中断次数 "+Interruptions+"\r\n"+CaptureState(false)+"\r\n"+Bursts.Report(false)+"\r\n"+PacketSummary(false)+(Quiet?"":"\r\n"+WifiTime.Report(false)+"\r\n"+GamePath.Live(false));
         pending=Task.Run(()=>{
             try{
                 var b=new StringBuilder(header);
-                foreach(var p in lines)b.AppendLine().Append(p.at.ToString("HH:mm:ss")+" 实战 ").Append(p.frames.SummaryText());
+                foreach(var p in lines)b.AppendLine().Append(p.at.ToString("HH:mm:ss")+" "+p.title+" 实战 ").Append(p.frames.SummaryText());
+                if(completed.Count>0)b.AppendLine().Append(RoundPerf.Describe(completed));
                 if(practice.Count>0)b.AppendLine().Append("训练场 "+practice.SummaryText());
                 if(!finished)WriteSnapshot(JournalPath,b.ToString());
                 SaveFailed=false;

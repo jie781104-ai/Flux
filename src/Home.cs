@@ -26,6 +26,9 @@ partial class Desktop {
 
     async void CleanMemoryNow(){
         if(demo)return;
+        if(ReadOnlyMode||session.Active||extreme||capture!=null||Sensors.Running(Sensors.Game)){
+            Tell("已保留游戏缓存","游戏、专注或采集期间不清理内存，避免重新读取资源。");return;
+        }
         purgeBtn.IsEnabled=false;
         purgeBtn.Content="净化中…";
         try{
@@ -46,7 +49,7 @@ partial class Desktop {
         reports=Btn("对局报告",OpenReports);window=Btn("60 秒",TogglePeriod);
         replay=Btn("回看采样",()=>{reviewing=!reviewing;Refresh();});replay.Visibility=Visibility.Collapsed;
         quality=T("");subtitle=T("");gameReady=T("");notice=T("");sessionState=T("");
-        quietNet=Toggle("网络对照",false);scanLease=Toggle("无线扫描对照",false);smartLimit=Toggle("上传保护");yieldApps=Toggle("后台让出 CPU",true);allowSync=Toggle("对局内暂停同步");
+        quietNet=Toggle("网络对照",false);scanLease=Toggle("无线扫描对照",false);streamGuard=Toggle("Wi-Fi 对局保护",true);smartLimit=Toggle("上传保护");downloadGuard=Toggle("后台下载保护",false);yieldApps=Toggle("后台让出 CPU",true);memoryYield=Toggle("内存优先让路",true);ecoYield=Toggle("后台节能调度",false);allowSync=Toggle("对局内暂停同步");
         auto=Toggle("自动专注");fast=Toggle("高性能电源",true);wireless=Toggle("无线优先",true);gaming=Toggle("游戏模式",true);dvr=Toggle("关闭录像");
         LoadAuto();burstTune=burst;tuningFocus=focus;
         sysValue=T("");sysState=T("");sysNote=T("");sysStats=T("");sysFooter=T("");

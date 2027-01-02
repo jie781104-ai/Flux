@@ -748,3 +748,8 @@ body:has(.fastPanel[open]) .water{pointer-events:none}
 .regionGrid button:disabled,.vpnPower:disabled{opacity:.55;cursor:default}
 
 .regionGrid button[aria-pressed=true] small{color:white;opacity:1}
+
+.upgradeText{min-width:0;flex:1}.upgradeText small{font-size:12px;opacity:.8}
+.upgradeTrack{height:5px;border-radius:6px;overflow:hidden;background:rgba(120,123,137,.22);margin:9px 0 4px}
+.upgradeTrack i{display:block;width:100%;height:100%;background:var(--accent,#1676df);transform-origin:left center;transition:transform .16s ease-out}
+@media(prefers-reduced-motion:reduce){.upgradeTrack i{transition:none}}

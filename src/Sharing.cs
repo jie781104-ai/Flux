@@ -21,7 +21,11 @@ sealed class ShareForm {
     public int at {get;set;}
 }
 partial class Desktop {
+#if LOCAL15
+    const string Receiver="";
+#else
     const string Receiver="https://flux-reports.flux-jie781104-ai.workers.dev"; // Filled by the owner build only after verifying the deployed Worker.
+#endif
     const string ShareKey=@"Software\FluxDesktop\Feedback";
     string shareStatus="";
     bool shareBusy;

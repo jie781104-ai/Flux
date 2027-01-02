@@ -1,10 +1,21 @@
-# Flux 11.1.0 · Windows x64
+# Flux 15.0.0 · Windows x64
 
 把帧率、电脑负载和网络延迟放在同一条时间线上。对局卡顿时，可以逐秒对照电脑和网络发生了什么。
 
 [下载 Windows 版 / Download](https://github.com/jie781104-ai/Flux/releases/latest/download/Flux-Setup.exe) · [官网 / Website](https://jie781104-ai.github.io/Flux/) · [反馈 / Issues](https://github.com/jie781104-ai/Flux/issues/new/choose) · [SHA-256](https://github.com/jie781104-ai/Flux/releases/latest/download/SHA256SUMS.txt)
 
 ![Flux in light mode](docs/media/zh-sun.jpg)
+
+## 15.0 · 更新与使用 / Updating Flux
+
+已安装 11.1 的玩家请先结束游戏，正常打开桌面 Flux，点「立即更新」。客户端验证安装包后自动重启，保留原设置。如未提示，在设置中点「检查更新」。若网络阻止更新，请从官网下载安装包，退出托盘中的旧版再安装。
+
+Open the installed app outside a game and click **Update now**. Flux verifies the package, keeps your preferences and restarts. If the prompt is missing, use Settings → Check for updates. You can also quit Flux from the tray and run the installer from the website.
+
+- 自适应 Wi-Fi 保护在重复收包停顿或本地抖动时按条件请求媒体流模式。收包间隔不代表丢包。
+- 持续争用时，符合条件的后台进程临时降低优先级。退游释放临时设置，帧数波动不会关闭极限模式。
+- 修复已结束的团队竞技 Round 0 漏录。单次线程或 GPU 短测需要管理员权限，默认关闭。设备不支持时可能没有有效读数。
+- Adaptive Wi-Fi protection, targeted background CPU and memory relief, and completed Team Deathmatch Round 0 recovery. Performance depends on the system and network.
 
 ## Flux 11 · 对局记录、后台争用和网络保护
 

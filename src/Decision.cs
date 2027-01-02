@@ -20,13 +20,14 @@ partial class Desktop {
         if(log!=null){
             AddReceipt("等待前台数据。不会清空内存缓存、修改 BIOS 或开机自启。");
             if(yieldApps.IsChecked!=true)AddReceipt("后台让出处理器未启用。");
+            else AddReceipt("后台让路待命，等待同一隐藏进程连续争用。内存优先让路"+(memoryYield.IsChecked==true?"待命":"已关闭")+"，EcoQoS "+(ecoYield.IsChecked==true?"待命":"已关闭")+"。");
             if(allowSync.IsChecked!=true)AddReceipt("未授权自动暂停同步客户端。");
         }
         receiptRevision++;
     }
     object DecisionView(){
         return new{revision=receiptRevision,state=run==null?receiptState:run.Coach.State,
-            metrics=run==null?receiptReview:run.Stage(englishUI)+"\n"+run.Coach.Report+(receiptReview==""?"":"\n"+receiptReview),lines=receiptLines.ToArray()};
+            metrics=run==null?receiptReview:run.Stage(englishUI)+"\n"+run.Coach.Report+(run.Rounds.Count==0?"":"\n"+run.RoundLine(englishUI))+(receiptReview==""?"":"\n"+receiptReview),lines=receiptLines.ToArray()};
     }
     void Adapt(PlayLog log,int[] us,long tick,Sample match){
         var c=log.Coach;int count=c.Windows;
@@ -51,7 +52,7 @@ partial class Desktop {
         log.Log(note);AddReceipt(note);
         if(request){log.CpuRequested=true;guard.RequestCpu();}
         if(!manualResume&&(match==null||match.Work==null)&&(c.Kind=="CPU 竞争风险"||c.Kind=="连续慢帧"))guard.RequestYield();
-        TryWallpaper(log);
+        if(yieldApps.IsChecked==true&&!manualResume)TryWallpaper(log);
         if(manualResume)AddReceipt("已手动恢复后台，跳过自动暂停。");
         receiptRevision++;
     }

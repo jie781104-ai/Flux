@@ -13,6 +13,12 @@ static partial class Wireless {
             default:return "";
         }
     }
+    public static string RepairPlan(WirelessReport r){
+        if(r==null||r.changed||r.otherRoute||r.siteRestricted&&r.code!="portal"||!r.link)return "";
+        if(r.code=="upstream"||r.code=="unclear"&&r.neighbor)return "";
+        if(r.code=="partial"&&r.https&&r.web==1)return "";
+        return Plan(r.code);
+    }
     static string Flush(){
         try{
             var info=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"ipconfig.exe"),"/flushdns"){
@@ -49,13 +55,15 @@ static partial class Wireless {
         if(busy)return "busy";
         if(previous==null||current==null||previous.pathKey==""||previous.pathKey!=current.pathKey||current.changed)return "changed";
         if(current.code=="ok")return "already";
-        string action=Plan(current.code);
-        return action!=""&&action==Plan(previous.code)?action:"different";
+        string action=RepairPlan(current);
+        return action!=""&&action==RepairPlan(previous)?action:"different";
     }
     public static string Apply(WirelessReport diagnosis,string action){
         try{
             if(Sensors.Running(Sensors.Game))return "busy";
-            if(diagnosis.pathKey==""||diagnosis.pathKey!=PathInfo(new WirelessReport()))return "changed";
+            var check=new WirelessReport();
+            if(diagnosis.pathKey==""||diagnosis.pathKey!=PathInfo(check)||check.otherRoute||
+                RepairPlan(diagnosis)!=action||Sensors.Running(Sensors.Game))return "changed";
             if(action=="flush")return Flush();
             if(action=="lease")return Renew(diagnosis.interfaceId);
         }catch{}
@@ -67,7 +75,7 @@ partial class Desktop {
     string repairResult="";
     async void RepairWireless(bool automatic=false){
         if(ReadOnlyMode||closing||testingWifi||repairingWifi||wirelessReport==null)return;
-        if(Wireless.Plan(wirelessReport.code)=="")return;
+        if(Wireless.RepairPlan(wirelessReport)==""||UpdateBlocked()||regionBusy)return;
         var old=wirelessReport;
         testingWifi=repairingWifi=true;repairResult="";Publish();
         try{
@@ -75,6 +83,7 @@ partial class Desktop {
             if(closing)return;
             string action=Wireless.ResolveAction(old,first,session.Active||extreme||finishing||Sensors.Running(Sensors.Game));
             wirelessReport=first;
+            if(regionBusy||closing)return;
             if(automatic&&(!wifiAuto||!autoRecover||!Wireless.CanAuto(first)||first.code!=old.code))return;
             if(action=="login"){
                 Process.Start(new ProcessStartInfo("http://www.msftconnecttest.com/redirect"){UseShellExecute=true});

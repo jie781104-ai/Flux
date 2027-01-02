@@ -366,7 +366,11 @@ class UploadLimit {
         string binary=Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe");
         string script=@"$ErrorActionPreference='Stop'; Import-Module (Join-Path $PSHOME 'Modules\NetQos\NetQos.psd1'); "+text;
         var info=new ProcessStartInfo(binary,"-NoLogo -NoProfile -NonInteractive -Command \""+script+"\""){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Environment.SystemDirectory};
-        using(var p=Process.Start(info)){p.WaitForExit();return p.ExitCode==0;}
+        using(var p=Process.Start(info)){if(p==null)return false;
+              // This is Flux's own short-lived PowerShell worker, never a user's shell.
+              try{if(p.PriorityClass==ProcessPriorityClass.Normal)p.PriorityClass=ProcessPriorityClass.BelowNormal;}catch{}
+              if(!p.WaitForExit(12000)){try{p.Kill();p.WaitForExit(1500);}catch{}return false;}
+              return p.ExitCode==0;}
     }
     public static int Serve(string[] args){
         int parent,index; Guid token;

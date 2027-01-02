@@ -7,6 +7,10 @@ using System.Text;
 namespace Flux {
 sealed class FrameLog {
     // Microsecond durations. No per-frame list is retained after each batch.
+    // Exact 1 us bins for normal frames. Keep rare long stalls sparse and unclipped.
+    const int FastLimit=16384;
+    int[] fast;
+    int fastMax,fastMin=FastLimit;
     readonly Dictionary<int,int> bins=new Dictionary<int,int>();
     public int Count,Slow,Severe,Worst;
     public long Duration;
@@ -15,7 +19,7 @@ sealed class FrameLog {
     int sortedCount=-1;
     KeyValuePair<int,int>[] longest;
     public double Tail(int divisor){
-            if(Count<divisor||bins.Count==0)return -1;
+            if(divisor<=0||Count<divisor)return -1;
             int n=(Count+divisor-1)/divisor,remaining=n;long sum=0;
             if(sortedCount!=Count){
                 longest=bins.OrderByDescending(p=>p.Key).ToArray();
@@ -25,26 +29,38 @@ sealed class FrameLog {
                 int k=Math.Min(remaining,bin.Value);sum+=(long)k*bin.Key;
                 remaining-=k;if(remaining<=0)break;
             }
-            return 1e6*n/sum;
+            for(int i=fastMax;remaining>0&&i>=fastMin;i--){
+                int k=Math.Min(remaining,fast[i]);sum+=(long)k*i;remaining-=k;
+            }
+            return remaining==0 && sum>0?1e6*n/sum:-1;
     }
     public FrameLog Snapshot(){
         var copy=new FrameLog{Count=Count,Duration=Duration,Slow=Slow,Severe=Severe,Worst=Worst};
+        if(fast!=null){copy.fast=new int[FastLimit];Array.Copy(fast,fastMin,copy.fast,fastMin,fastMax-fastMin+1);copy.fastMax=fastMax;copy.fastMin=fastMin;}
         foreach(var p in bins)copy.bins.Add(p.Key,p.Value);
         return copy;
     }
     public double Latest=-1,Peak=-1;
-    public void Add(int[] us,Sample s){
-        if(us.Length==0)return;
+    public void Add(int[] us,Sample s){AddRange(us,0,us.Length,s);}
+    public void AddRange(int[] us,int first,int end,Sample s){
+        if(end<=first)return;
         long period=0;int max=0;
-        foreach(int v in us){
-            if(v<=0)continue;
-            int qty;bins.TryGetValue(v,out qty);bins[v]=qty+1;
+        int valid=0;
+        for(int i=first;i<end;i++){
+            int v=us[i];if(v<=0)continue;
+            valid++;
+            if(v<FastLimit){
+                if(fast==null)fast=new int[FastLimit];
+                fast[v]++;if(v>fastMax)fastMax=v;if(v<fastMin)fastMin=v;
+            }else{
+                int qty;bins.TryGetValue(v,out qty);bins[v]=qty+1;
+            }
             Count++;period+=v;max=Math.Max(max,v);
             if(v>8333)Slow++;if(v>16667)Severe++;
         }
         if(period==0)return;
         Duration+=period;Worst=Math.Max(Worst,max);
-        Latest=us.Length*1e6/period;Peak=Math.Max(Peak,Latest);
+        Latest=valid*1e6/period;Peak=Math.Max(Peak,Latest);
         if(s!=null){s.Fps=Latest;s.Frame=1000/Latest;s.Worst=Math.Max(s.Worst,max/1000.0);}
     }
     public string SummaryText(){
@@ -53,6 +69,10 @@ sealed class FrameLog {
 }
 sealed partial class PlayLog {
     public readonly DateTime Start=DateTime.Now;
+#if QA
+    public PlayLog(){}
+    internal PlayLog(DateTime start){Start=start;}
+#endif
     public readonly Trace Trace=new Trace{Source="极限模式    /    本局前台记录"};
     public FrameLog Frames {get{return Trace.Stat;}}
     public readonly List<Sample> Before=new List<Sample>(),During=new List<Sample>();
@@ -62,11 +82,29 @@ sealed partial class PlayLog {
     public readonly LowRun Low=new LowRun();
     public readonly FightGate Fight=new FightGate();
     public string CpuChecked="",SyncResult="";
+    public int ShortTest;
+    public bool ShortRequested;
+    public string ShortResult="";
     public bool CpuRequested,UploadEnabled,MeterReady,PressureSeen;
-    public int SyncChecks;
+    public int SyncChecks,MemoryYields,Economy,EarlyYields,YieldBridges;
     public readonly Dictionary<int,int> CarriedPauses=new Dictionary<int,int>();
     public readonly List<RoundPerf> Rounds=new List<RoundPerf>();
-    long lastRound;
+    RoundPerf[] received;
+    readonly Dictionary<int,string> mapNames=new Dictionary<int,string>();
+    public string SceneName(int id,bool en){
+        string name;return MatchKind.Label(mapNames.TryGetValue(id,out name)?name:"",en);
+    }
+    void CollectRounds(MatchMark scene){
+        if(scene==null)return;
+        if(scene.Map!=""&&!mapNames.ContainsKey(scene.Id))mapNames[scene.Id]=scene.Map;
+        if(scene.Completed==null||ReferenceEquals(received,scene.Completed))return;
+        received=scene.Completed;
+        var first=Start.ToUniversalTime().Ticks;
+        for(int i=0;i<received.Length;i++){
+            var result=received[i];
+            if(result.When>=first&&!Rounds.Any(x=>x.When==result.When))Rounds.Add(result);
+        }
+    }
     public readonly Adaptive Coach=new Adaptive();
     public MatchMark NetworkTotals;
     public bool Live,Practice;
@@ -76,19 +114,18 @@ sealed partial class PlayLog {
     public Trace SceneTrace{get{return Practice?PracticeTrace:Trace;}}
     public string Stage(bool en){
         if(!Live)return en?"Waiting for a ready map · sampling paused":"等待地图就绪，暂不按帧率调优";
-        return Practice?(en?"Practice · separate baseline":"训练场 · 独立基线"):(en?"Match · foreground frames":"实战 · 前台采样");
+        return Practice?(en?"Practice · separate baseline":"训练场 · 独立基线"):SceneName(SceneId,en)+(en?" · foreground frames":" · 前台采样");
     }
     public bool SetScene(MatchMark scene){
         if(scene!=null&&scene.Inbound>0)NetworkTotals=scene;
-        if(scene!=null&&scene.Round!=null&&scene.Round.When>lastRound){
-            lastRound=scene.Round.When;
-            Rounds.Add(scene.Round);
-        }
+        CollectRounds(scene);
         int id=scene==null?-1:scene.Id;
         bool live=scene!=null&&scene.Ready;
         if(id==SceneId&&live==Live)return false;
+        AlignHot();
         bool boundary=id!=SceneId;
         Live=live;Practice=scene!=null&&scene.Practice;SceneId=id;
+        GamePath.ResetEvidence();
         From=live?scene.From:0;
         if(boundary){
             Coach.SceneBoundary();
@@ -114,8 +151,9 @@ sealed partial class PlayLog {
     }
     public readonly PassiveLink passive=new PassiveLink();
     public string wirelessHistory="";
-    public int Transfers,HighDelaySamples,OutageSamples,LinkChanges;
+    public int Transfers,HighDelaySamples,OutageSamples,LinkChanges,QueueSignals;
     public string LinkState="";
+    internal long TransferEnd;
     public List<Flow> Current=new List<Flow>();
     public readonly Dictionary<string,Flow> Peak=new Dictionary<string,Flow>(StringComparer.OrdinalIgnoreCase);
 #if QA
@@ -128,7 +166,7 @@ sealed partial class PlayLog {
         if(message!="")Actions.Add(DateTime.Now.ToString("HH:mm:ss")+"    "+message);
     }
     public void Track(List<Flow> flows){
-        Current=flows;Transfers++;
+        Current=flows;FlowAt=Stopwatch.GetTimestamp();Transfers++;
         foreach(var f in flows){
             Flow peak;if(!Peak.TryGetValue(f.App,out peak))Peak[f.App]=peak=new Flow{App=f.App};
             peak.Up=Math.Max(peak.Up,f.Up);peak.Down=Math.Max(peak.Down,f.Down);
@@ -150,11 +188,13 @@ sealed partial class PlayLog {
         output.AppendLine("启动前    "+Describe(Before));
         output.AppendLine("游戏期间  "+Describe(final));
         output.AppendLine("全局统计   延迟尖峰或抖动风险 "+HighDelaySamples+" 次采样   ·   出口或双节点中断 "+OutageSamples+" 次采样   ·   链路变更 "+LinkChanges+" 次");
+        output.AppendLine("已观测上传与公网排队风险重合 "+QueueSignals+" 个窗口。为自然流量采样，没有主动占满线路。");
         var watch=new LinkWatch(final);
         output.AppendLine("结束时   "+watch.State+"    "+watch.Metrics+"\n"+watch.Advice);
         if(final.Count==0)return output.ToString();
         if(final.Count<During.Count)output.AppendLine("网络发生切换，仅统计最后一段同网卡、同目标样本。");
         var after=new Summary(final.Select(v=>v.Net));
+        if(after.P99>=0)output.AppendLine("公网探测 P99 "+Plot.F(after.P99)+" ms · 有效 "+after.Good+" 次，非游戏服务器延迟。");
         var prior=new Summary(Before.Select(v=>v.Net));
         if(prior.Good>=10&&after.Good>=10&&Before.Last().Link==final.Last().Link)
             output.AppendLine("同节点公网 P95 变化 "+(after.P95-prior.P95).ToString("+0;-0;0")+" ms。两段负载不同，仅供参考。");
@@ -172,6 +212,12 @@ sealed partial class PlayLog {
         }
         return output.ToString();
     }
+    public string MeasuredFrames(){
+        var training=PracticeTrace.Stat;
+        if(training.Count==0)return Frames.SummaryText();
+        string main=Frames.Count==0?"本次没有可统计的实战帧。":Frames.SummaryText();
+        return main+"\n最近一次训练场（独立统计，不计入实战）　"+training.SummaryText();
+    }
     public string Delta(){
         if(Frames.Duration<10000000)return "实战地图有效前台数据不足 10 秒，不计算提升。";
         return "仅统计已就绪的非训练地图，未做配对校准，不计算提升。";
@@ -181,10 +227,15 @@ sealed partial class PlayLog {
         b.AppendLine("Flux "+Updater.CurrentVersion+"    ·    "+(Seen?"游戏运行报告":"待机记录（未检测到游戏）"));
         b.AppendLine(Start.ToString("yyyy-MM-dd HH:mm:ss")+"  —  "+DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
         b.AppendLine(Device);b.AppendLine(Screen);
-        b.AppendLine("\n游戏表现");b.AppendLine(Frames.SummaryText());
+        b.AppendLine("\n游戏表现");b.AppendLine(MeasuredFrames());
         b.AppendLine(Delta());
+        if(ShortTest>0)b.AppendLine("可选短测 · "+(ShortTest==1?"线程调度":"逐帧 GPU")+" · "+
+            (ShortResult!=""?ShortResult:ShortRequested?"已请求，结果不完整":"没有符合条件的慢帧窗口。")+
+            (ShortRequested?" 此局可能受额外采样开销影响，请单列。":""));
         b.AppendLine("已过滤未就绪或跨场景批次 "+Excluded+" 个。训练场独立校准。");
         b.AppendLine(Audit(false));
+        b.AppendLine("实战后台让路（分项可重合）　首个压力样本介入 "+EarlyYields+" 次　跨回合保持 "+YieldBridges+" 次　内存优先级 "+MemoryYields+" 次　EcoQoS "+Economy+" 次。");
+        b.AppendLine("各项表示已核实的策略动作，不能换算为游戏帧率增幅。");
         b.AppendLine(RecoverySummary(false));
         b.AppendLine(RoundPerf.Describe(Rounds));
         b.AppendLine("同步资源争用信号 "+Fight.Reviews+" 次，实际后台复核 "+SyncChecks+" 次。是否暂停见执行明细。");
@@ -200,7 +251,7 @@ sealed partial class PlayLog {
         b.AppendLine(GameLoad.Explain(During.Where(v=>v.Scene!=null&&v.Scene.Ready&&!v.Scene.Practice)));
         b.AppendLine("\n网络稳定性");b.AppendLine(PacketSummary(false));b.AppendLine(Network());
         b.AppendLine(PressureReport.Describe(this,false));
-        b.AppendLine("应用流量峰值（当前用户会话 TCP / UDP，可能含本机通信）");
+        b.AppendLine("应用流量峰值（当前会话 TCP / UDP，按事件时间分秒，延迟显示，可能包含本机通信）");
         if(Peak.Count==0)b.AppendLine(Quiet?"网络对照期间不采集各应用流量。":"未得到有效的应用流量样本。");
         foreach(var a in Peak.Values.OrderByDescending(f=>f.Up+f.Down).Take(8))
             b.AppendLine(a.App+"    ↑ "+TrafficPlot.Rate(a.Up)+"    ↓ "+TrafficPlot.Rate(a.Down));
@@ -210,7 +261,7 @@ sealed partial class PlayLog {
         b.AppendLine(Coach.State);if(Low.Detail!="")b.AppendLine(Low.Detail);b.AppendLine(Adaptive.Correlate(During,Trace));
         b.AppendLine("\n执行明细");b.AppendLine(String.Join("\n",Actions));
         b.AppendLine("\n恢复结果");b.AppendLine(recovery);
-        b.AppendLine("— 表示设备未提供读数或样本不足。完整报告只存本机。自动反馈开关仅控制匿名摘要。");
+        b.AppendLine("— 表示设备未提供读数或样本不足。完整报告保存在本机。自动反馈偏好可在设置中调整。");
         return b.ToString();
     }
     public string Save(string recovery){

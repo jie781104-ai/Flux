@@ -395,20 +395,19 @@ partial class Desktop {
         if(!Confirm(englishUI
             ?"About to close the following apps (unsaved work may be lost):\n"+String.Join(", ",stop.Select(a=>a.Name))+"\n"+(pauseOnly.Count>0?"Paused during match only: "+String.Join(", ",pauseOnly.Select(a=>a.Name))+"\n":"")+"Continue?"
             :"即将关闭以下应用，未保存的工作可能丢失。\n"+String.Join("、",stop.Select(a=>a.Display))+"\n"+(pauseOnly.Count>0?"以下应用仅在对局时暂停："+String.Join("、",pauseOnly.Select(a=>a.Display))+"\n":"")+"是否继续？"))return;
-        LockList(true);cleanResult.Text="正在关闭所选驻留并回收物理内存…";
+        LockList(true);cleanResult.Text="正在处理所选后台…";
         try{
             if(pauseOnly.Count>0){
                 pauses.Queue(pauseOnly.SelectMany(a=>a.Members));
                 PauseReceipt(pauses.Update(Sensors.Running(Sensors.Game))??pauses.Status);
             }
             var results=await Task.WhenAll(stop.Select(a=>Task.Run(()=>a.CloseOccupant())));
-            bool sb=false;
-            await Task.Run(()=>ExtremeKernel.PurgeMemory(out sb));
+            // A close request is not consent to trim unrelated working sets or flush standby pages.
             RenderApps(await Task.Run(()=>Occupant.Discover(false)));
             if(results.Length>0){
                 var detail=String.Join("  ·  ",results);
                 cleanResult.Text=detail+"\n"+cleanResult.Text;
-                Tell("已完成后台清理并净化内存",detail+(pauseOnly.Count>0?"\n"+pauses.Status:""),results.Any(t=>!t.EndsWith("已退出")));
+                Tell("已处理所选后台，保留系统缓存",detail+(pauseOnly.Count>0?"\n"+pauses.Status:""),results.Any(t=>!t.EndsWith("已退出")));
             }
         }catch(Exception e){Tell("后台处理未完成",e.Message,true);}
         finally{LockList(false);}

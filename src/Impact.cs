@@ -10,7 +10,7 @@ sealed partial class PlayLog {
     internal sealed class Change { public long Tick; public int Scene; public string Kind; public bool Practice; }
     readonly List<Change> changes=new List<Change>();
     public void Mark(string kind,long tick=0){
-        if(kind!="cpu"&&kind!="background"&&kind!="upload"&&kind!="ease")return;
+        if(kind!="cpu"&&kind!="background"&&kind!="upload"&&kind!="ease"&&kind!="wifi"&&kind!="download")return;
         changes.Add(new Change{Kind=kind,Practice=Live&&Practice,Scene=Live&&!Practice?SceneId:-1,Tick=tick==0?Stopwatch.GetTimestamp():tick});
     }
     static bool NetPair(List<Sample> samples,Change c,out double before,out double after){
@@ -36,7 +36,7 @@ sealed partial class PlayLog {
         string frameExample="",netExample="";
         for(int i=0;i<events.Count;i++){
             var c=events[i];
-            bool network=c.Kind=="upload"||c.Kind=="ease";
+            bool network=c.Kind=="upload"||c.Kind=="ease"||c.Kind=="wifi"||c.Kind=="download";
             long span=(network?12:28)*hz;
             if((i>0&&c.Tick-events[i-1].Tick<span)||(i+1<events.Count&&events[i+1].Tick-c.Tick<span))continue;
             if(network){
@@ -68,7 +68,13 @@ sealed partial class PlayLog {
         }
         sb.AppendFormat(en?" · confirmed changes during play {0} (CPU {1}, background {2}, upload {3})":" · 实战确认调整 {0} 次（处理器 {1}，后台 {2}，上传 {3}）",
             events.Count,events.Count(x=>x.Kind=="cpu"),events.Count(x=>x.Kind=="background"),events.Count(x=>x.Kind=="upload"||x.Kind=="ease"));
+        sb.AppendFormat(en?" · Wi-Fi {0}":" · 无线 {0}",events.Count(x=>x.Kind=="wifi"));
+        sb.AppendFormat(en?" · downloads {0}":" · 下载 {0}",events.Count(x=>x.Kind=="download"));
         sb.AppendLine();
+        if(!Quiet){
+            string comparison=GamePath.Comparison(events,During,en);
+            if(comparison!="")sb.AppendLine(comparison);
+        }
         int carried=CarriedPauses.Where(p=>scene<0||p.Key==scene).Select(p=>p.Value).DefaultIfEmpty(0).Max();
         if(carried>0)sb.AppendLine(String.Format(en?"Already paused on match entry (peak) {0}. Excluded from new actions.":"进入实战时已有临时暂停，最多 {0} 个进程，未计入新增调整。",carried));
         sb.AppendFormat(en?"Comparable changes · frames {0}, sustained drops {1}{2} · network {3}, higher latency {4}{5}.":"可比调整 · 帧率 {0} 次，持续恶化 {1} 次{2} · 网络 {3} 次，延迟升高 {4} 次{5}。",checkedFrames,slow,frameExample,checkedNet,high,netExample);

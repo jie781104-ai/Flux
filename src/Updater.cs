@@ -8,7 +8,7 @@ using System.Web.Script.Serialization;
 using System.Collections.Generic;
 namespace Flux{
 static class Updater{
- public const string CurrentVersion="11.1.0";
+ public const string CurrentVersion="15.0.0";
  static readonly string repository=ReadChannel();
  static string ReadChannel(){
   using(var reader=new StreamReader(typeof(Updater).Assembly.GetManifestResourceStream("channel"))){
@@ -31,30 +31,43 @@ partial class Desktop{
  bool checkingUpdate;
  ReleaseInfo offer;
  bool installBusy;
+ int updatePercent=-1;
+ DateTime nextCheckUtc;
+ void CheckWhenVisible(){
+#if !LOCAL15
+    if(W.IsActive && !checkingUpdate && !demo && !ReadOnlyMode && !closing && Updater.GetRepo()!="" &&
+       DateTime.UtcNow>=nextCheckUtc && !UpdateBlocked())CheckChannel(false);
+#endif
+ }
  bool UpdateBlocked(){return closing||session.Active||extreme||finishing||capture!=null||trial!=null||repairingWifi||Session.Pending||Sensors.Running(Sensors.Game);}
  async Task InstallUpdate(ReleaseInfo picked){
    if(!SignedUpdate.Installed()){
      Info(englishUI?"Use your installed desktop shortcut without elevation.":"请使用已安装的桌面快捷方式，以普通权限启动。");return;
    }
    IProgress<int> progress=new Progress<int>(v=>{
-      if(!closing&&installBusy){updateTag.Text=(englishUI?"Downloading ":"正在下载 ")+v+"%";Publish();}
+      if(!closing&&installBusy){updatePercent=v;updateTag.Text=(englishUI?"Downloading ":"正在下载 ")+v+"%";Publish();}
    });
-   installBusy=true;
+   installBusy=true;updatePercent=0;Publish();
    try{
      string file=await Task.Run(()=>SignedUpdate.Download(picked,progress.Report,()=>closing||Sensors.Running(Sensors.Game)));
      if(UpdateBlocked()||!SignedUpdate.Installed())throw new OperationCanceledException();
      using(var hold=File.Open(file,FileMode.Open,FileAccess.Read,FileShare.Read)){
        SignedUpdate.Validate(hold,picked);
        if(FileVersionInfo.GetVersionInfo(file).FileVersion!=picked.version+".0")throw new InvalidDataException();
+       updateTag.Text=englishUI?"Verified. Restarting Flux…":"验证通过，正在重启 Flux…";Publish();
        using(var self=Process.GetCurrentProcess())
        using(var child=Process.Start(new ProcessStartInfo(file,"--upgrade "+self.Id){UseShellExecute=false})){
          if(child==null)throw new IOException();
        }
      }
      W.Close();
-   }finally{installBusy=false;}
+   }finally{installBusy=false;updatePercent=-1;}
  }
- void AutoCheckUpdateOnce(){if(Updater.GetRepo()!="")CheckChannel(false);}
+ void AutoCheckUpdateOnce(){
+#if !LOCAL15
+    if(Updater.GetRepo()!=""&&DateTime.UtcNow>=nextCheckUtc)CheckChannel(false);
+#endif
+ }
  void HandleUpdateClick(){CheckChannel(true);}
  void ChannelPage(string suffix){
   if(Updater.GetRepo()!="")Process.Start(new ProcessStartInfo("https://github.com/"+Updater.GetRepo()+suffix){UseShellExecute=true});
@@ -62,18 +75,20 @@ partial class Desktop{
  async void CheckChannel(bool manual){
   if(checkingUpdate||demo||ReadOnlyMode||closing)return;
   if(Updater.GetRepo()==""){
-   if(manual)Info(englishUI?"Local build 11.1.0. Public releases are not connected yet.":"本地版本 11.1.0。公开发布渠道尚未启用。");
+   if(manual)Info(englishUI?"Local build 15.0.0. Public releases are not connected yet.":"本地版本 15.0.0。公开发布渠道尚未启用。");
    return;
   }
   if(UpdateBlocked()){
     if(manual)Info(englishUI?"Finish gaming, capture and recovery first.":"请先结束游戏、采样及恢复任务。");
     return;
   }
+  nextCheckUtc=DateTime.UtcNow.AddMinutes(5);
   checkingUpdate=true;updateBtn.IsEnabled=false;Publish();
   try{
     var selected=offer;
     offer=await Task.Run(()=>SignedUpdate.Check());
     if(closing)return;
+    nextCheckUtc=DateTime.UtcNow.AddHours(4);
     if(manual&&offer!=null&&selected!=null&&selected.hash==offer.hash&&!UpdateBlocked()){
       await InstallUpdate(offer);return;
     }

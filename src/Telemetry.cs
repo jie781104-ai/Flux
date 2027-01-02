@@ -17,21 +17,34 @@ class Sample {
     public long Tick=Stopwatch.GetTimestamp();
     public double Cpu=-1,Gpu=-1,Mem=-1,Free=-1,Total=-1,Net=-1,Lan=-1,Up=-1,Down=-1,Fps=-1,Frame=-1,Worst=-1;
     public bool Tunnel;
+    public int GameId;
+    public double Dpc=-1,Interrupt=-1;
     public string Adapter="",Gateway="",Target="",Id="";
     public bool Wifi,Game,Focus;
     public double Alt=-2;
+    // Actual request launch times on the same QPC clock as frames and UDP.
+    public long LanAt,NetAt,AltAt;
     public long Errors=-1;
     public double Hot=-1,GpuTemp=-1,CpuTemp=-1;
     public int Thermal=-1,Signal;
+    public WifiQuality Quality;
     public double GameGpu=-1;
     public ThreadWindow Work;
     public MatchMark Scene;
     public string Adapter3D="";
-    public string Link {get{return Id+"|"+Gateway+"|"+Target;}}
+    string cachedLink,cachedId,cachedGateway,cachedTarget;
+    public string Link {
+        get{
+            if(cachedLink==null||Id!=cachedId||Gateway!=cachedGateway||Target!=cachedTarget){
+                cachedId=Id;cachedGateway=Gateway;cachedTarget=Target;cachedLink=Id+"|"+Gateway+"|"+Target;
+            }
+            return cachedLink;
+        }
+    }
 }
 class Summary {
     public int N,Good;
-    public double Avg=-1,P95=-1,Peak=-1,Jitter=-1,Loss=-1;
+    public double Avg=-1,P95=-1,P99=-1,Peak=-1,Jitter=-1,Loss=-1;
     public Summary(IEnumerable<double> values) {
         var times=new List<double>(); var diffs=new List<double>(); double prev=-1;
         foreach(double x in values) {
@@ -43,6 +56,7 @@ class Summary {
         if(N>0)Loss=100.0*(N-Good)/N;
         if(Good==0)return;
         times.Sort(); Avg=times.Average(); Peak=times.Last(); P95=times[(int)Math.Ceiling(.95*Good)-1];
+        if(Good>=100)P99=times[(int)Math.Ceiling(.99*Good)-1];
         if(diffs.Count>0)Jitter=diffs.Average();
     }
     public static string Read(List<Sample> s) {
@@ -63,6 +77,7 @@ class Summary {
     }
 }
 class Hardware {
+    public DisplayModes Modes;
     public string Cpu="未识别",Gpu="未识别",Model="Windows PC",Memory="读取中",Video="未识别",Driver="";
     public int Sticks;
     public static string[] Query(string type,string props,Func<ManagementObject,string> fn) {
@@ -87,6 +102,7 @@ class Hardware {
         h.Sticks=ram.Length;
         h.Memory=ram.Length>0?String.Format("{0:0.#} GB  ·  {1} 条",ram.Sum(x=>Convert.ToDouble(x))/1073741824,ram.Length):"未识别";
 
+        h.Modes=DisplayModes.Read();if(h.Modes!=null)h.Video=h.Modes.Line;
         return h;
     }
 }
@@ -171,18 +187,27 @@ class Sensors {
             }
         }catch{return 0;}
     }
+    readonly ProcessScan names=new ProcessScan();
     int knownGame;
     int GamePid(){
         if(knownGame>0)try{
             if(ProcessLabel.IsGame(knownGame))return knownGame;
         }catch{}
+#if !QA
+        int cheap=names.Find(Game+".exe");
+        if(cheap>0)names.Release();
+        if(cheap>=0)return knownGame=cheap;
+#endif
         return knownGame=FindPid(Game);
     }
     public const string Game="VALORANT-Win64-Shipping";
-    static async Task<double> Echo(string ip){
+    static async Task<double> Echo(string ip,Sample sample,int node){
         if(String.IsNullOrEmpty(ip))return -1;
         try {using(var p=new Ping()){
-            var a=await p.SendPingAsync(IPAddress.Parse(ip),800).ConfigureAwait(false);
+            var address=IPAddress.Parse(ip);
+            long now=Stopwatch.GetTimestamp();
+            if(node==0)sample.LanAt=now;else if(node==1)sample.NetAt=now;else sample.AltAt=now;
+            var a=await p.SendPingAsync(address,800).ConfigureAwait(false);
             return a.Status==IPStatus.Success?a.RoundtripTime:-1;
         }} catch{return -1;}
     }
@@ -199,10 +224,21 @@ class Sensors {
             break;
         }
     }
-    string prevNic=""; int strength;DateTime radioAt;
+    string prevNic=""; int strength;WifiQuality quality;DateTime radioAt;
     readonly MatchReader matchReader=new MatchReader();
     readonly ThreadMeter gameThreads=new ThreadMeter();
-    public async Task<Sample> Read(string target,bool quietOnGame=false,bool profile=false){
+    readonly CounterStream dpc=new CounterStream(@"\Processor(*)\% DPC Time");
+    readonly CounterStream interrupt=new CounterStream(@"\Processor(*)\% Interrupt Time");
+    long irqLast;
+    void DriverTime(Sample s){
+        double[] a,b=null;
+        bool acquired=dpc.Cpu(out a)&interrupt.Cpu(out b);
+        if(acquired&&a!=null&&b!=null&&irqLast>0&&s.Tick-irqLast<=Stopwatch.Frequency*2){
+            s.Dpc=a.Max();s.Interrupt=b.Max();
+        }
+        irqLast=s.Tick;
+    }
+    public async Task<Sample> Read(string target,bool quietOnGame=false,bool profile=false,bool idleTray=false){
         var s=new Sample{Target=target};
         ulong idle,k,u;
         if(GetSystemTimes(out idle,out k,out u)){
@@ -211,9 +247,10 @@ class Sensors {
         }
         Memory m=new Memory{Size=(uint)Marshal.SizeOf(typeof(Memory))};
         if(GlobalMemoryStatusEx(ref m)){s.Total=m.Physical/1073741824.0;s.Free=m.Free/1073741824.0;s.Mem=100*(1-s.Free/s.Total);}
-        int pid=GamePid();s.Game=pid>0;
+        int pid=GamePid();s.GameId=pid;s.Game=pid>0;
         s.Scene=matchReader.Read(pid,s.Tick);
         s.Work=gameThreads.Read(profile&&s.Scene!=null&&s.Scene.Ready?pid:0);
+        if(profile&&!quietOnGame&&target!=""&&s.Scene!=null&&s.Scene.Ready&&!s.Scene.Practice)DriverTime(s);
         // Detect an automatic quiet start before launching even the first three probes.
         if(quietOnGame&&s.Game){target="";s.Target="";}
         try {
@@ -223,11 +260,16 @@ class Sensors {
                     new[]{"WireGuard","Wintun","Windscribe","hide.me","OpenVPN","TAP-Windows"}.Any(token=>(nic.Name+" "+nic.Description).IndexOf(token,StringComparison.OrdinalIgnoreCase)>=0);
                 s.Id=nic.Id;s.Adapter=nic.Name;s.Gateway=gateway;s.Wifi=nic.NetworkInterfaceType==NetworkInterfaceType.Wireless80211;
                 if(s.Wifi&&target!=""){
-                    if(prevNic!=s.Id||DateTime.UtcNow>=radioAt){strength=Radio.Strength(s.Id);radioAt=DateTime.UtcNow.AddSeconds(4);}
+                    if(prevNic!=s.Id||DateTime.UtcNow>=radioAt){
+                        quality=Radio.Quality(s.Id);
+                        strength=quality!=null&&quality.Signal<0&&quality.Links==1?quality.Signal:Radio.Strength(s.Id);
+                        radioAt=DateTime.UtcNow.AddSeconds(profile&&s.Game?3:5);
+                    }
+                    s.Quality=quality;
                     s.Signal=strength;
                 }
                 var st=nic.GetIPv4Statistics();
-                if(prevNic==s.Id&&stamp>0&&s.Tick>stamp&&s.Tick-stamp<Stopwatch.Frequency*4L&&st.BytesSent>=tx&&st.BytesReceived>=rx){
+                if(prevNic==s.Id&&stamp>0&&s.Tick>stamp&&s.Tick-stamp<Stopwatch.Frequency*(idleTray?6L:4L)&&st.BytesSent>=tx&&st.BytesReceived>=rx){
                     double rate=Stopwatch.Frequency*8.0/1000000/(s.Tick-stamp);
                     s.Up=Math.Max(0,(st.BytesSent-tx)*rate);s.Down=Math.Max(0,(st.BytesReceived-rx)*rate);
                 }
@@ -241,11 +283,13 @@ class Sensors {
             else stamp=0;
         }catch{nic=null;stamp=0;}
         bool probe=target!=""&&s.Id!="";
-        var a=probe?Echo(s.Gateway):null;var b=probe?Echo(target):null;
-        var alt=probe?Echo(PacketHealth.Backup(target)):null;
-        var snap=new Sample();
-        s.Gpu=await ReadGpu(snap,pid).ConfigureAwait(false);
-        if(gpuJob==null){s.GameGpu=snap.GameGpu;s.Adapter3D=snap.Adapter3D;}
+        var a=probe?Echo(s.Gateway,s,0):null;var b=probe?Echo(target,s,1):null;
+        var alt=probe?Echo(PacketHealth.Backup(target),s,2):null;
+        if(!idleTray||s.Game){
+            var snap=new Sample();
+            s.Gpu=await ReadGpu(snap,pid).ConfigureAwait(false);
+            if(gpuJob==null){s.GameGpu=snap.GameGpu;s.Adapter3D=snap.Adapter3D;}
+        }
         if(!probe)return s;
         s.Lan=await a.ConfigureAwait(false);s.Net=await b.ConfigureAwait(false);
         if(target!=""&&s.Id!="")s.Alt=await alt.ConfigureAwait(false);

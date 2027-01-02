@@ -8,6 +8,11 @@ namespace Flux {
 // Slow episodes are not assumed to be ranked rounds or to prove CPU saturation.
 sealed class LowRun {
     int next,previous=-2,length,strikes,cooldown;
+    public int Target=180; // set once from a verified display mode or the user's own target
+    public void Configure(int preferred,int screen){
+        Target=preferred>=60&&preferred<=600?preferred:screen>=50&&screen<=600?screen:144;
+    }
+    public int Blocks;
     double reference,slowRate;
     bool precedingDip;
     public int Reviews,Dips;
@@ -17,7 +22,7 @@ sealed class LowRun {
     public double Mean;
     double sum;
     public bool Watching;
-    public string Detail {get{return Longest<8?"":String.Format("持续低帧 · 第 {0} 秒起 {1} 秒 · 均值 {2:0.0} FPS · 段内复查 {3} 次",Start+1,Longest,Mean,Checks);}}
+    public string Detail {get{return Longest<8?"":String.Format("低于目标 {4} FPS 并伴随慢帧 · 第 {0} 秒起 {1} 秒 · 均值 {2:0.0} FPS · 共评估 {5} 个完整窗口 · 请求复核 {6} 次 · 介入后对照 {3} 个窗口",Start+1,Longest,Mean,Checks,Target,Blocks,Reviews);}}
     public void SceneBoundary(int start){
         next=start;previous=-2;length=strikes=cooldown=0;precedingDip=Watching=false;
         segment.Clear();sum=0;
@@ -32,23 +37,23 @@ sealed class LowRun {
             }
             previous=s.Index;
             if(!valid)continue;
-            if(s.Rate<200){
+            if(s.Rate<Target*.98&&(s.Severe>0||s.Slow>=2)){
                 length++;sum+=s.Rate;
                 if(length>Longest){Longest=length;Start=s.Index-length+1;Mean=sum/length;}
             }else{length=0;sum=0;}
             segment.Enqueue(s);
             if(segment.Count<8)continue;
-            var group=segment.ToArray();segment.Clear();
+            var group=segment.ToArray();segment.Clear();Blocks++;
             double fps=group.Sum(x=>x.Frames)*1e6/group.Sum(x=>x.Total);
             double spikes=group.Sum(x=>x.Severe);
             if(group.Any(x=>x.Thermal==1)||group.Count(x=>x.Gpu>=0&&x.Gpu<85&&x.Free>=1.5)<6){
                 strikes=0;precedingDip=false;continue;
             }
-            // A few seconds above 200 shouldn't hide repeated slow frames in fights.
+            // A few seconds above the target shouldn't hide repeated slow frames in fights.
             // Require pressure across both adjacent blocks, then remeasure real helper
             // load before any action. A frame-rate dip alone cannot change a process.
-            bool dip=group.Count(x=>x.Rate>=100&&x.Rate<200)>=4&&group.Sum(x=>x.Slow)>=8&&
-                group.Any(x=>x.Rate<180)&&(spikes>0||group.Sum(x=>x.Slow)>=16);
+            bool dip=group.Count(x=>x.Rate>=45&&x.Rate<Target*.98)>=4&&group.Sum(x=>x.Slow)>=8&&
+                group.Any(x=>x.Rate<Target*.94)&&(spikes>0||group.Sum(x=>x.Slow)>=16);
             // Also catch a short cluster of genuinely long frames on fast monitors.
             bool cluster=spikes>=3&&group.Count(x=>x.Severe>0)>=2&&group.Count(x=>x.Thermal==1)==0;
             bool repeated=(dip||cluster)&&precedingDip;
@@ -70,7 +75,10 @@ partial class Desktop {
     bool checkingClients;
     async void CheckLowClients(PlayLog log,bool memory=false){
         if(checkingClients||manualResume||ReadOnlyMode||log.Warn||!Power.AC||!YieldGroup.InFront()||guard==null||!log.Authorized)return;
-        if(log.During.Count==0||log.During[log.During.Count-1].Work==null)guard.RequestYield();
+        var recent=log.During.Count==0?null:log.During[log.During.Count-1].Work;
+        if(recent==null)guard.RequestYield();
+        // Do not enumerate the entire desktop after a low-FPS window with no sync activity.
+        if(recent!=null&&recent.Other[0]<8&&(!memory||recent.SyncReadMB<12))return;
         if(allowSync.IsChecked!=true)return;
         int scene=log.SceneId;
         checkingClients=true;log.SyncChecks++;

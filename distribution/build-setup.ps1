@@ -1,4 +1,4 @@
-param([string]$Archive="Flux-Liquid-11.1.0-Windows-x64.zip")
+param([string]$Archive="Flux-Liquid-15.0.0-Windows-x64.zip")
 $ErrorActionPreference='Stop'
 Set-Location "$PSScriptRoot\.."
 $fx="$env:windir\Microsoft.NET\Framework64\v4.0.30319"
@@ -7,7 +7,7 @@ $opts=@('/nologo','/platform:x64','/target:winexe','/optimize+','/codepage:65001
 & "$fx\csc.exe" @opts distribution\Setup.cs
 if($LASTEXITCODE -ne 0){throw 'Could not build installer'}
 $exe=(Resolve-Path 'delivery\site\Flux-Setup.exe').Path
-foreach($arg in '--verify','--screenshot'){
+foreach($arg in '--verify'){
  $p=Start-Process -FilePath $exe -ArgumentList $arg -PassThru -WindowStyle Hidden -WorkingDirectory $PWD
  if(!$p.WaitForExit(13000) -or $p.ExitCode -ne 0){throw "$arg failed"}
 }

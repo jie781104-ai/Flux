@@ -22,8 +22,8 @@ partial class Desktop {
     List<Finding> detected=new List<Finding>();
     List<object> checks=new List<object>();
     readonly JavaScriptSerializer serializer=new JavaScriptSerializer();
-    readonly string[] optionNames={"auto","yield","limit","sync","fast","wifi","game","dvr","both","extra","quietNet","scanLease"};
-    CheckBox[] Options {get{return new[]{auto,yieldApps,smartLimit,allowSync,fast,wireless,gaming,dvr,limitOnOptimize,extra,quietNet,scanLease};}}
+    readonly string[] optionNames={"auto","yield","limit","sync","fast","wifi","game","dvr","both","extra","quietNet","scanLease","streamGuard","downloadGuard","memoryYield","ecoYield"};
+    CheckBox[] Options {get{return new[]{auto,yieldApps,smartLimit,allowSync,fast,wireless,gaming,dvr,limitOnOptimize,extra,quietNet,scanLease,streamGuard,downloadGuard,memoryYield,ecoYield};}}
     // Hidden WebView only. Always resume on restore, including if hide/show raced suspension.
     async void SyncRenderer(){
         if(!loadedUI||closing||browser==null)return;
@@ -38,27 +38,59 @@ partial class Desktop {
             if(!closing&&W.IsVisible&&view.IsSuspended)view.Resume();
         }catch(InvalidOperationException){}catch(System.Runtime.InteropServices.COMException){}
     }
-    void AttachLiquid(){
-        W.Title="Flux 11.1  ·  "+(ReadOnlyMode?"只读预览":"游戏性能中心");
+    // The native timer owns the session. A hidden renderer can keep a GPU
+    // process alive even after TrySuspendAsync succeeds. Let it go once the
+    // short restore window has elapsed. Drafts stay in memory, never on disk.
+    bool trayOnlyLaunch,openedBefore,warmResume;
+    int viewGeneration,hideSequence;
+    int holdMask,receiptSeen;
+    void AttachLiquid(bool trayOnly){
+        trayOnlyLaunch=trayOnly;
+        W.Title="Flux 15.0  ·  "+(ReadOnlyMode?"只读预览":"游戏性能中心");
         W.MinWidth=Math.Min(W.MinWidth,740);
         W.MinHeight=Math.Min(W.MinHeight,540);
         if(!ReadOnlyMode)W.WindowState=WindowState.Maximized;
-        browser=new WebView2{DefaultBackgroundColor=System.Drawing.Color.FromArgb(245,246,248),AllowExternalDrop=false};
-        W.Content=browser;
-        W.Closed+=(o,e)=>{loadedUI=false;if(browser!=null)browser.Dispose();};
-        W.IsVisibleChanged+=(o,e)=>{if(loadedUI&&!closing)W.Dispatcher.BeginInvoke(new Action(SyncRenderer));};
+        W.Closed+=(o,e)=>RetireLiquid();
+        W.Loaded+=(o,e)=>{if(!trayOnlyLaunch&&W.IsVisible)EnsureLiquid();};
+        W.IsVisibleChanged+=(o,e)=>{
+            ++hideSequence;coveredFrom=lastCoverCheck=0;coveredSleep=false;
+            if(closing)return;
+            if(W.IsVisible&&W.IsLoaded&&!trayOnlyLaunch)EnsureLiquid();
+            if(loadedUI)W.Dispatcher.BeginInvoke(new Action(SyncRenderer));
+            if(!W.IsVisible&&browser!=null)ReleaseHidden(hideSequence);
+        };
         W.Deactivated+=(o,e)=>{SyncRenderer();if(loadedUI&&!closing)Publish();};
-        W.Activated+=(o,e)=>{SyncRenderer();YieldToMatch(false);if(loadedUI){Refresh();Publish();}};
-        W.Loaded+=async (o,e)=>{
+        W.Activated+=(o,e)=>{CoverTick(false,0);SyncRenderer();YieldToMatch(false);ReadDesktopMode();if(loadedUI){Refresh();Publish();CheckWhenVisible();}};
+    }
+    async void ReleaseHidden(int ticket){
+        await System.Threading.Tasks.Task.Delay(12000);
+        if(ticket!=hideSequence||closing||W.IsVisible||holdMask!=0||browser==null)return;
+        RetireLiquid();
+    }
+    void RetireLiquid(){
+        ++viewGeneration;
+        var old=browser;
+        loadedUI=false;browser=null;holdMask=0;watchDisplay=false;
+        if(old==null)return;
+        if(!closing&&W.Content==old)W.Content=null;
+        try{old.Dispose();}catch(InvalidOperationException){}catch(System.Runtime.InteropServices.COMException){}
+    }
+    async void EnsureLiquid(){
+        if(closing||browser!=null||!W.IsVisible||trayOnlyLaunch||demo)return;
+        coveredSleep=false;
+        int generation=++viewGeneration;
+        warmResume=openedBefore;
+        browser=new WebView2{DefaultBackgroundColor=dark?System.Drawing.Color.FromArgb(23,24,27):System.Drawing.Color.FromArgb(245,246,248),AllowExternalDrop=false};
+        W.Content=browser;
             try {
                 var dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FluxDesktop","LiquidUI-BC"+(ReadOnlyMode?"-preview":""));
                 #if FILM
                 dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FluxDesktop","Liquid8-record");
 #endif
                 var env=await CoreWebView2Environment.CreateAsync(null,dir);
-                if(closing)return;
+                if(closing||viewGeneration!=generation)return;
                 await browser.EnsureCoreWebView2Async(env);
-                if(closing)return;
+                if(closing||viewGeneration!=generation)return;
                 var view=browser.CoreWebView2;
                 view.Settings.AreDevToolsEnabled=false;
                 view.Settings.AreHostObjectsAllowed=false;
@@ -82,7 +114,7 @@ partial class Desktop {
                     a.Response=env.CreateWebResourceResponse(stream,200,"OK","Content-Type: "+mime+"\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff");
                 };
                 view.WebMessageReceived+=(s,a)=>{
-                    if(closing||a.Source!=Origin)return;
+                    if(closing||viewGeneration!=generation||a.Source!=Origin)return;
                     try{
                         var msg=a.TryGetWebMessageAsString();
                         if(loadedUI&&msg!=null&&msg.Length<8192&&msg.StartsWith("share:",StringComparison.Ordinal)){
@@ -92,23 +124,21 @@ partial class Desktop {
                             SaveFeedback(msg.Substring(13));return;
                         }
                         if(msg==null||msg.Length>72)return;
-                        if(msg=="ready"){loadedUI=true;Program.SignalReady();SyncRenderer();}
+                        if(msg=="ready"){openedBefore=loadedUI=true;Program.SignalReady();SyncRenderer();}
                         else if(loadedUI)DispatchLiquid(msg);
                         Publish();
                     }catch(Exception x){Note(x.GetBaseException().Message);}
                 };
                 view.ProcessFailed+=(s,a)=>{
-                    if(!closing&&a.ProcessFailedKind==CoreWebView2ProcessFailedKind.RenderProcessExited){loadedUI=false;view.Reload();}
+                    if(!closing&&viewGeneration==generation&&a.ProcessFailedKind==CoreWebView2ProcessFailedKind.RenderProcessExited){loadedUI=false;view.Reload();}
                 };
                 view.Navigate(Origin);
                 await System.Threading.Tasks.Task.Delay(9500);
-                if(!loadedUI&&!closing)Fallback("界面未完成加载。请确认 WebView2 运行时可用。");
-            }catch(Exception ex){if(!closing)Fallback(ex.GetBaseException().Message);}
-        };
+                if(!loadedUI&&!closing&&viewGeneration==generation)Fallback("界面未完成加载。请确认 WebView2 运行时可用。");
+            }catch(Exception ex){if(!closing&&viewGeneration==generation)Fallback(ex.GetBaseException().Message);}
     }
     void Fallback(string reason){
-        if(browser!=null)browser.Dispose();
-        browser=null;loadedUI=false;
+        RetireLiquid();
         MessageBox.Show(W,reason,"Flux");W.Close();
     }
     static void Click(Button b){if(b!=null&&b.IsEnabled)b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));}
@@ -117,12 +147,41 @@ partial class Desktop {
         if(!ReadOnlyMode&&!demo)using(var k=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Preferences))k.SetValue(name,value?1:0);
 #endif
     }
+    static readonly int[] FpsTargets={0,60,90,120,144,165,180,200,240,260,300,360};
+    int fpsTarget;
+    int probeNext;
+    void LoadFrameTarget(){
+#if !QA
+        try{
+            using(var k=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(Preferences)){
+                object o=k==null?null:k.GetValue("ReferenceFps15");
+                if(o is int&&Array.IndexOf(FpsTargets,(int)o)>=0)fpsTarget=(int)o;
+            }
+        }catch{}
+#endif
+    }
     void DispatchLiquid(string msg){
         var p=msg.Split(':');int i=-1;
         if(p.Length>1&&!Int32.TryParse(p[1],out i))return;
         switch(p[0]){
+            case "retain":if(i>=1&&i<=3)holdMask|=1<<i;return;
+            case "release":if(i>=1&&i<=3)holdMask&=~(1<<i);return;
+            case "seenReceipt":if(i>receiptSeen)receiptSeen=i;return;
+            case "fpsTarget":
+                if(i>=0&&i<FpsTargets.Length&&!extreme&&!finishing&&!demo&&!ReadOnlyMode){
+                    fpsTarget=FpsTargets[i];
+#if !QA
+                    try{using(var key=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Preferences))key.SetValue("ReferenceFps15",fpsTarget);}
+                    catch{Note("本次有效，无法保存慢帧参考。");}
+#endif
+                }
+                return;
+            case "probeNext":
+                if(i>=0&&i<=2&&!extreme&&!finishing&&!demo&&!ReadOnlyMode)probeNext=i;
+                return;
+            case "displayWatch":watchDisplay=i==1;if(watchDisplay)ReadDesktopMode();return;
             case "page":if(i>=0&&i<4)Switch(i);return;
-            case "lang":englishUI=(i==1);W.Title="Flux 11.1  ·  "+(ReadOnlyMode?(englishUI?"Read-Only Preview":"只读预览"):(englishUI?"Game Performance Center":"游戏性能中心"));return;
+            case "lang":englishUI=(i==1);W.Title="Flux 15.0  ·  "+(ReadOnlyMode?(englishUI?"Read-Only Preview":"只读预览"):(englishUI?"Game Performance Center":"游戏性能中心"));return;
             case "theme":if(dark!=(i==1)){Colors(i==1);browser.DefaultBackgroundColor=i==1?System.Drawing.Color.FromArgb(23,24,27):System.Drawing.Color.FromArgb(245,246,248);}return;
             case "full":FullScreen();return;
             case "escape":if(fullscreen)FullScreen();return;
@@ -227,7 +286,7 @@ partial class Desktop {
                 {"hidden",selectHidden},{"pause",pauseSelectedBtn},{"resume",unpause},{"closeApps",clean},{"trial",startTrial},{"update",updateBtn}
             };
             var data=new {
-                decision=DecisionView(),hostActive=W.IsActive,matchStats,pacingWindow,localEvidence=study==previousTrace?lastLinkEvidence:"",reportRevision,sharing=ShareState(),stage=run==null?"":run.Stage(englishUI),quietMatch=QuietMatch,page,wirelessReport,testingWifi,wifiSuspect,wifiAuto,autoRecover,wifiComparison,canRejoin=Wireless.CanReconnect(wirelessReport),repairingWifi,repairResult,version=Updater.CurrentVersion,repo=Updater.GetRepo(),readOnly=ReadOnlyMode,fullscreen,admin=Session.Admin,ac=Power.AC,extreme,finishing,active=session.Active,netOnly,
+                decision=DecisionView(),warmResume,receiptSeen,hostActive=W.IsActive,matchStats,pacingWindow,localEvidence=study==previousTrace?lastLinkEvidence:"",reportRevision,sharing=ShareState(),stage=run==null?"":run.Stage(englishUI),quietMatch=QuietMatch,page,wirelessReport,testingWifi,wifiSuspect,wifiAuto,autoRecover,wifiComparison,canRejoin=Wireless.CanReconnect(wirelessReport),repairingWifi,repairResult,version=Updater.CurrentVersion,repo=Updater.GetRepo(),readOnly=ReadOnlyMode,fullscreen,admin=Session.Admin,ac=Power.AC,extreme,finishing,active=session.Active,netOnly,
                 incomplete=session.Incomplete||(run!=null&&guardState.Text.Contains("无法")), guardGranted=run!=null&&run.Authorized, guardFailed=run!=null&&(run.Warn||run.Stopped),
                 elapsed=run==null?0:Math.Max(0,(int)(DateTime.Now-run.Start).TotalSeconds),
                 clockMs=now.Tick*1000.0/System.Diagnostics.Stopwatch.Frequency,
@@ -236,8 +295,11 @@ partial class Desktop {
                 labels=buttons.Where(k=>k.Value.Content is string).ToDictionary(k=>k.Key,k=>k.Value.Content as string),
                 status=status.Text,noticeId,caution=noticeCaution,banner=banner.Visibility==Visibility.Visible?bannerTitle.Text:"",body=bannerBody.Text,
                 vpn=RegionView(),installed=SignedUpdate.Installed(),launch=LaunchAtLogin(),
+                targetsFps=FpsTargets,selectedFps=Array.IndexOf(FpsTargets,fpsTarget),displayFps=hw.Modes==null?0:hw.Modes.Current,probeNext,
+                networkGuard=run==null||run.Quiet?"":run.WifiTime.Report(englishUI)+" · "+run.GamePath.Live(englishUI)+(englishUI?"":" · "+run.GamePath.Media.Decision),
+                radioQuality=last.Quality==null?"":last.Quality.Label(englishUI),
                 recordState=run==null?"":run.CaptureState(englishUI),saveError=run!=null&&run.SaveFailed,canRetry=run!=null&&run.Warn&&!run.Authorized&&guard!=null&&guard.Job.IsCompleted,
-                memoryRunning,memoryScore,model=hw.Model,cpu=cpuText.Text,gpu=gpuText.Text,ram=hw.Memory,display=hw.Video,driver=hw.Driver,update=updateTag.Text,newVersion=offer==null?"":offer.version,updating=installBusy,
+                memoryRunning,memoryScore,model=hw.Model,cpu=cpuText.Text,gpu=gpuText.Text,ram=hw.Memory,display=hw.Video,displayInfo=hw.Modes==null?null:new{current=hw.Modes.Current,max=hw.Modes.Max,higher=hw.Modes.Higher},driver=hw.Driver,update=updateTag.Text,newVersion=offer==null?"":offer.version,updating=installBusy,updatePercent,
                 wifi=last.Wifi,adapter=last.Adapter,signal=last.Signal,core=cores.Values,coreStatus=coreStatus.Text,heat=heatStatus.Text,
                 gpuPower=board.Watt,gpuTemp=board.Temp,gpuClock=board.Clock,vram=board.Used,cap=board.Cap,maxW=board.Max,timer=resolutionMs,
                 activity=activity.Text,load=loadInfo.Text,ready=gameReady.Text,sessionInfo=notice.Text,

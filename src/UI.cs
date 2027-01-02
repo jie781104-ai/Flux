@@ -79,7 +79,7 @@ partial class Desktop {
         b.Click+=(o,e)=>action();return b;
     }
     static CheckBox Toggle(string label,bool on=false){return new CheckBox{IsChecked=on,Content=label};}
-    public Desktop(bool preview){
+    public Desktop(bool preview,bool trayOnly=false){
         demo=preview;
         W=new Window{Width=1260,Height=850,MinHeight=530,MinWidth=710,WindowStartupLocation=WindowStartupLocation.CenterScreen,FontFamily=new FontFamily("Microsoft YaHei UI")};
         W.MinHeight=Math.Min(W.MinHeight,SystemParameters.WorkArea.Height-12);
@@ -94,7 +94,7 @@ partial class Desktop {
         updateTag=T(Updater.GetRepo());updateBtn=Btn("检查更新",HandleUpdateClick);
         bannerTitle=T("");bannerBody=T("");banner=new Border{Visibility=Visibility.Collapsed};
         InitHome();InitNetwork();InitScan();InitReview();ProfileUI();
-        if(!preview){AttachLiquid();Start();}
+        if(!preview){AttachLiquid(trayOnly);Start();}
     }
 
 

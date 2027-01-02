@@ -18,11 +18,14 @@ static class ProcessLabel {
     [ThreadStatic]static StringBuilder buffer;
     static readonly uint session=Current();
     static uint Current(){uint n;return ProcessIdToSessionId(GetCurrentProcessId(),out n)?n:uint.MaxValue;}
-    public static string Active(int pid){
+    [DllImport("kernel32.dll")]static extern bool GetProcessTimes(IntPtr handle,out long created,out long end,out long kernel,out long user);
+    public static string Active(int pid,long existedBy=0){
         if(pid<=0||session==uint.MaxValue)return null;
         var handle=OpenProcess(LimitedQuery|Synchronize,false,(uint)pid);
         if(handle==IntPtr.Zero)return null;
         try{
+            long created,end,kernel,user;
+            if(existedBy>0&&(!GetProcessTimes(handle,out created,out end,out kernel,out user)||created>existedBy))return null;
             uint owner;
             if(!ProcessIdToSessionId((uint)pid,out owner)||owner!=session)return null;
             if(buffer==null)buffer=new StringBuilder(1024);

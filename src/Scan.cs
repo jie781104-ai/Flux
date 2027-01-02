@@ -104,7 +104,7 @@ class Audit {
         result.Add(new Finding("游戏实际用卡与瓶颈",GameLoad.Explain(game),game.Any(x=>x.GameGpu>=93||x.Thermal==1),"ms-settings:display-advancedgraphics"));
         result.Add(new Finding("游戏运行时的 GPU 负载",gpu.Good<5?"游戏样本不足或驱动不提供 3D 计数器。":"整机最忙 3D 引擎 P95 为 "+Plot.F(gpu.P95)+"%。"+(gpu.P95>94?"尝试降低抗锯齿和材质细节。":"可对比不同分辨率下的帧率。"),gpu.P95>94,"ms-settings:display-advancedgraphics"));
         result.Add(new Finding("显卡和驱动",hw.Driver+" 如果有多张显卡，请在图形设置中确认游戏使用高性能 GPU。",false,"ms-settings:display-advancedgraphics"));
-        result.Add(new Finding("显示输出",hw.Video+"。核对游戏所在屏幕的刷新率，屏幕刷新率和渲染帧率分别统计。",false,"ms-settings:display-advanced"));
+        result.Add(new Finding("显示输出",hw.Video+"。"+(hw.Modes==null?"核对游戏所在屏幕的刷新率，屏幕刷新率和渲染帧率分别统计。":hw.Modes.Tip(false)),hw.Modes!=null&&hw.Modes.Higher,"ms-settings:display-advanced"));
         bool tested=report!=null&&report.Count>=100;
         result.Add(new Finding("帧时间稳定性",tested?"最近采样平均 "+Plot.F(report.Fps)+" FPS，1% Low "+Plot.F(report.Low)+" FPS。请在同一地图和分辨率下复测。":"在训练场或实战中采集 60 秒，查看平均、1% Low 和一秒峰值。",tested&&report.Low<report.Fps*.6,"capture"));
         return result.OrderByDescending(x=>x.Check).ToList();

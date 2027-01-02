@@ -28,6 +28,24 @@ sealed class Trace {
     public readonly FrameLog Stat=new FrameLog();
     public string Source="",Hint="";
     public long Origin,Last;
+    // Retain only the last few severe frame spans / capture holes in QPC time.
+    // A slow frame in the same *second* is weak evidence if it missed the RX stall.
+    readonly long[] lateStart=new long[96],lateEnd=new long[96];
+    int nextLate,lateCount;
+    void AddLate(long a,long b){
+        lateStart[nextLate]=a;lateEnd[nextLate]=b;
+        nextLate=(nextLate+1)%lateEnd.Length;
+        if(lateCount<lateEnd.Length)lateCount++;
+    }
+    internal bool Covered(long a,long b){
+        if(Origin<=0||a<Origin||b>Last||a>b)return false;
+        for(int j=0;j<lateCount;j++){
+            int i=(nextLate+lateEnd.Length-1-j)%lateEnd.Length;
+            if(lateEnd[i]<a)return true;
+            if(lateStart[i]<=b)return false;
+        }
+        return lateCount<lateEnd.Length;
+    }
     long probeTick;
     public int Split;
     public double SavedLow=-1,SavedTail=-1;
@@ -37,17 +55,19 @@ sealed class Trace {
     public bool Complete{get{return Stat.Duration>=45000000;}}
     public void Push(int[] us,long end,List<Sample> nearby,bool limit,string marks="",Sample live=null){
         if(us.Length==0)return;
-        long hz=Stopwatch.Frequency,period=us.Sum(x=>(long)x);
+        long hz=Stopwatch.Frequency,period=0;foreach(int sample in us)period+=sample;
         double scale=hz/1e6;
         long start=end-(long)(period*scale);
         if(Origin==0)Origin=start;
         if(Last>0&&start-Last>hz/2)Split++;
+        if(Last>0&&start-Last>hz/50)AddLate(Last,start);
         long offset=0;int used=0;
         Sample s=null;
         foreach(int v in us){
             if(limit&&Stat.Duration+offset>=45000000)break;
             if(v<=0)continue;
             long stamp=start+(long)(offset*scale);
+            if(v>16667)AddLate(stamp,stamp+(long)(v*scale));
             int sec=(int)Math.Max(0,(stamp-Origin)/hz);
             if(sec>86400)break;
             if(Bins.Count==0||Bins[Bins.Count-1].Index!=sec||s==null&&used==0){
@@ -125,7 +145,7 @@ sealed class Trial {
     public static string Fingerprint(Hardware h,bool ac){
         var video=VideoSettings();
         if(video.Length==0)return "";
-        string text=String.Join("|","range-local-103",video,h.Cpu,h.Gpu,h.Model,h.Driver,h.Video,h.Memory,ac?"ac":"dc");
+        string text=String.Join("|","range-local-12.0",video,h.Cpu,h.Gpu,h.Model,h.Driver,h.Video,h.Memory,ac?"ac":"dc");
         using(var hash=System.Security.Cryptography.SHA256.Create())return BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(text))).Replace("-","");
     }
     public static Trial Make(Trace t,string key,int mode){

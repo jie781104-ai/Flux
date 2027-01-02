@@ -41,6 +41,8 @@ sealed class GamePause {
             return file.EndsWith(@"\steamapps\common\wallpaper_engine\"+name+".exe",StringComparison.Ordinal);
         }catch{return false;}
     }
+    readonly bool downloadOnly;
+    public GamePause(bool downloads=false){downloadOnly=downloads;}
     readonly List<ProcMember> waiting=new List<ProcMember>();
     readonly Dictionary<int,SafeFileHandle> active=new Dictionary<int,SafeFileHandle>();
     public int ActiveCount{get{return active.Count;}}
@@ -61,7 +63,7 @@ sealed class GamePause {
                 using(var me=Process.GetCurrentProcess())
                 using(var handle=OpenProcess(0xA00,false,m.Id))
                 using(var p=Process.GetProcessById(m.Id)){
-                    if(!handle.IsInvalid&&p.SessionId==me.SessionId&&p.StartTime==m.Boot&&p.ProcessName==m.Name&&Candidate(p)){
+                    if(!handle.IsInvalid&&p.SessionId==me.SessionId&&p.StartTime==m.Boot&&p.ProcessName==m.Name&&(downloadOnly?DownloadLease.Verify(p):Candidate(p))){
                         SafeFileHandle token;
                         int status=NtCreateProcessStateChange(out token,1,IntPtr.Zero,handle,0);
                         try{

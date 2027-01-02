@@ -124,7 +124,9 @@ class Capture {
     }
     void ParseRow(CsvRow line,int begin,int limit){
         if(begin>=limit)return;
-        if((starts==null||line[begin]=='A'||line[begin]=='a'||Char.IsWhiteSpace(line[begin]))&&line.Substring(begin,limit-begin).IndexOf("MsBetweenPresents",StringComparison.OrdinalIgnoreCase)>=0) {
+        if((starts==null||line[begin]=='A'||line[begin]=='a'||Char.IsWhiteSpace(line[begin]))&&
+           (starts==null||line.IndexOf('M',begin,limit-begin)>=0||line.IndexOf('m',begin,limit-begin)>=0)&&
+           line.Substring(begin,limit-begin).IndexOf("MsBetweenPresents",StringComparison.OrdinalIgnoreCase)>=0) {
             var fields=line.Substring(begin,limit-begin).Split(',').Select(x=>x.Trim().ToLowerInvariant()).ToList();
             q=fields.IndexOf("qpctime");m=fields.IndexOf("msbetweenpresents");
             c=fields.IndexOf("swapchainaddress");id=fields.IndexOf("processid");drop=fields.IndexOf("dropped");mode=fields.IndexOf("presentmode");
@@ -132,7 +134,8 @@ class Capture {
         }
         if(q<0||m<0||c<0||id<0)return;
         int columns=0,from=begin;
-        while(columns<starts.Length&&from<=limit){
+        int required=Math.Max(Math.Max(q,m),Math.Max(Math.Max(c,id),Math.Max(drop,mode)));
+        while(columns<=required&&columns<starts.Length&&from<=limit){
             int to=line.IndexOf(',',from,limit-from);if(to<0)to=limit;
             starts[columns]=from;ends[columns++]=to;from=to+1;
         }
@@ -155,6 +158,7 @@ class Capture {
     readonly List<Tuple<long,long>> foreground=new List<Tuple<long,long>>();
     long entered;
     int gamePid;
+    public int TrackedPid {get{return gamePid;}}
     Timer tracking;
     public void Track(){
         using(var self=Process.GetCurrentProcess())
@@ -236,7 +240,7 @@ class Capture {
         }
         return new FrameReport(InGame(raw,spans));
     }
-    static ProcessStartInfo StartInfo(string args) {
+    internal static ProcessStartInfo StartInfo(string args) {
         using(var f=File.OpenRead(Tool))using(var sha=SHA256.Create())
             if(BitConverter.ToString(sha.ComputeHash(f)).Replace("-","")!=Hash)throw new InvalidDataException("PresentMon 文件校验失败");
         return new ProcessStartInfo(Tool,args){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=AppDomain.CurrentDomain.BaseDirectory};
@@ -280,7 +284,7 @@ class Capture {
     public FrameReport Run(){
         var select=Streaming?" --process_id "+gamePid:" --process_name "+Sensors.Game+".exe";
         var duration=Streaming?" --terminate_on_proc_exit --timed 28800":" --timed 60";
-        var info=StartInfo("--session_name "+session+select+" --output_stdout --v1_metrics --qpc_time --no_console_stats --no_track_gpu"+duration+" --terminate_after_timed");
+        var info=StartInfo("--session_name "+session+select+" --output_stdout --v1_metrics --qpc_time --no_console_stats --no_track_input --no_track_gpu"+duration+" --terminate_after_timed");
         info.RedirectStandardOutput=info.RedirectStandardError=true;
         using(var p=new Process{StartInfo=info}) {
             p.OutputDataReceived+=(o,a)=>{

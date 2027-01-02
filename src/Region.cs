@@ -31,7 +31,7 @@ static class Region {
         if((int)ServicePointManager.SecurityProtocol!=0)ServicePointManager.SecurityProtocol|=SecurityProtocolType.Tls12;
         var req=(HttpWebRequest)WebRequest.Create(Links[index]);
         req.Timeout=req.ReadWriteTimeout=30000;
-        req.UserAgent="Flux/11.0";
+        req.UserAgent="Flux/"+Updater.CurrentVersion;
         using(var res=(HttpWebResponse)req.GetResponse())
         using(var read=res.GetResponseStream())
         using(var output=new FileStream(stage,FileMode.CreateNew,FileAccess.Write,FileShare.None)){

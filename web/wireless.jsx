@@ -17,6 +17,7 @@ const reasons={
  ok:['外网连接正常','本次系统解析和网页检测均通过。如果只有游戏无法联网，请检查游戏服务或专用线路。','Internet reachable','Name resolution and web tests passed. Check game-specific connectivity if needed.'],
  changed:['检测期间网络已切换','连接稳定后请重新检测。','Connection changed','Retry when the connection is stable.'],
  timeout:['检测超时','部分请求长时间没有回复，暂时无法判定原因。请稍后重试。','Test timed out','Some requests took too long. Please retry.'],
+ restricted:['检测站点拒绝访问','收到了网页服务器的错误响应。先确认目标网站的状态，无需重置网卡或 DNS。','Probe site refused access','A web server returned an error. Check the site before changing your adapter or DNS.'],
  unknown:['暂时无法检测','无法读取网络状态，请稍后重试。','Test unavailable','Please retry later.']
 }
 function explain(r,en){const t=reasons[r?.code]||reasons.unknown;return t.slice(en?2:0)}
@@ -26,12 +27,12 @@ export function AirCard({d,en,open}){
  return <aside className="airCard"><div className="between"><h3><Wifi/>{en?'Wi-Fi Check':'无线检测'}</h3><span className="healthDot" data-warn={d.wifiSuspect||r&&r.code!=='ok'?'yes':'no'}>{busy?'…':r?.stamp||d.adapter||'Wi-Fi'}</span></div>
  <strong>{status}</strong>
  <div className="checkSteps">{['IP',en?'Gateway':'网关','DNS','HTTPS'].map((name,i)=><span key={name}>{name}</span>)}</div>
- <button className="diagnose" onClick={e=>{open('wireless',e);if(!r&&!busy)send('wireless')}}>{r?(en?'View results':'查看检测结果'):(en?'Run diagnosis':'开始检测')}<ArrowUpRight size={17}/></button></aside>
+ <button className="diagnose" onClick={e=>{open('wireless',e);if(!r&&!busy&&!d.game&&!d.extreme)send('wireless')}}>{r?(en?'View results':'查看检测结果'):(en?'Run diagnosis':'开始检测')}<ArrowUpRight size={17}/></button></aside>
 }
 export function Diagnostics({d,en}){
  const r=d.wirelessReport,busy=d.testingWifi,T=(a,b)=>en?b:a
  const [title,hint]=explain(r,en),valid=r&&!['changed','unknown','timeout'].includes(r.code)
- const kind=['address','gateway','unclear','upstream'].includes(r?.code)?'lease':['dns','partial'].includes(r?.code)?'flush':r?.code==='portal'?'login':''
+ const kind=r?.action||''
  const locked=d.readOnly||d.game||d.active||d.finishing||d.extreme
  const action=d.readOnly?T('只读预览无法执行修复。','Repairs are disabled in preview.'):locked?T('请先结束游戏和专注模式，以免中断连接。','Exit the game and Focus before repairing.'):
   kind==='lease'?T('复核后只尝试续租当前 Wi-Fi 的动态地址，再自动复测。连接可能短暂波动。','Rechecks, renews this Wi-Fi DHCP lease and tests again. Brief interruption possible.'):
@@ -57,6 +58,7 @@ export function Diagnostics({d,en}){
  return <div className="wifiReport">
  <h3 role="status">{d.repairingWifi?T('正在复核、修复并复测…','Checking, repairing and retesting…'):busy?T('正在逐项检测…','Testing connection…'):r?title:T('检查 Wi-Fi 连通性','Check Wi-Fi connectivity')}</h3>
  <p>{busy?T('检查本机、网关、系统解析和网页连接。','Checking local, gateway, DNS and web connectivity.'):r?hint:T('适用于已连接 Wi-Fi 却无法上网的情况。','Check a Wi-Fi connection with no internet access.')}</p>
+ {(d.game||d.extreme)&&<p>{T('对局和极限模式期间仅显示已有结果，完整检测与修复已暂停。','Full diagnostics and repair pause during gameplay and Extreme mode. Showing existing results only.')}</p>}
  {!busy&&r&&<small>{T('上次检测','Last test')} · {r.stamp}</small>}
  {!busy&&feedback&&<div className="repairStatus" role="status">{feedback}{['flushed','renewed'].includes(d.repairResult)?(r?.code==='ok'?T(' · 复测通过',' · Verified'):T(' · 仍有异常，请检查路由器或联系网络管理员',' · Still limited. Check the router or network administrator')):''}</div>}
  {!busy&&kind&&<div className="fixBox"><Button className="fixWifi" variant="filled" icon={<Wrench/>} onClick={()=>send('fixWifi')} disabled={locked}>{kind==='login'?T('打开登录页','Open sign-in'):T('一键修复','Repair now')}</Button><span>{action}</span></div>}
@@ -64,11 +66,15 @@ export function Diagnostics({d,en}){
  {!busy&&d.canRejoin&&<div className="fixBox"><Button disabled={locked} onClick={()=>send('rejoin')}>{T('用原配置重连','Rejoin Wi-Fi')}</Button><span>{T('可能短暂断网，仅请求重新连接当前已保存的 Wi-Fi。','May briefly disconnect. Uses this saved profile only.')}</span></div>}
  {!busy&&r?.neighborChecked&&<p>{r.neighbor?T('路由器在本地链路可达。网关 Ping 超时本身不能证明断网。','Router responded on the local link. Missing ping alone is inconclusive.'):T('未确认路由器的本地地址响应。其他设备正常时，优先检查本机连接和 DHCP。','Local router address not confirmed. Check this adapter and DHCP.')}</p>}
  {!busy&&r?.device&&<div className="line"><div><b>{r.device}</b><p>{r.driver} {r.suggest&&T(' · ASUS 可用新版 6001.16.174.103',' · ASUS update 6001.16.174.103 available')}</p>
+ {r.band&&<p>{T('首选频段','Preferred band')} · {r.band}</p>}
+ {r.roaming&&<p>{T('漫游灵敏度','Roaming')} · {r.roaming}</p>}
+ <p>{T('插电无线策略','AC wireless policy')} · {r.acSaving===0?T('最高性能','Maximum performance'):r.acSaving>0?T('节能','Power saving'):T('未确认','Unknown')}　U-APSD · {r.apsd||T('驱动未提供读数','Unavailable')}</p>
+ <p>{T('后台扫描','Background scan')} · {r.scan==='1'?T('开启','On'):r.scan==='0'?T('暂停','Paused'):'—'}　{T('媒体流','Media mode')} · {r.stream==='1'?T('开启','On'):r.stream==='0'?T('关闭','Off'):'—'}</p>
  {r.disconnects>=0&&<p>{T('近 24 小时断开事件','Disconnections in 24h')} {r.disconnects} · {T('含请求切换','Connection switches')} {r.switches}</p>}</div>
  <Button disabled={locked} onClick={()=>send('driverPage')}>{r.suggest?'ASUS':T('可选更新','Optional updates')}</Button></div>}
  {!busy&&rows.map(([label,ok,info])=>{const Icon=ok==null?MinusCircle:ok?CheckCircle2:AlertCircle
  return <div className="wifiRow" key={label} data-pass={String(ok)}><Icon size={17}/><b>{label}</b><span>{ok==null?(label===T('网关','Gateway')&&r.gateway?r.gateway:skip):info||no}</span></div>})}
- <div className="actions"><Button variant={kind?'glass':'filled'} icon={<RefreshCw/>} disabled={busy} loading={busy} onClick={()=>send('wireless')}>{r?T('重新检测','Run again'):T('开始检测','Run test')}</Button>
+ <div className="actions"><Button variant={kind?'glass':'filled'} icon={<RefreshCw/>} disabled={busy||d.game||d.extreme} loading={busy} onClick={()=>send('wireless')}>{r?T('重新检测','Run again'):T('开始检测','Run test')}</Button>
  <Button icon={<Network/>} onClick={()=>send('internet')}>{T('网络设置','Network settings')}</Button></div>
  <div className="line"><div><b>{T('异常时自动检测','Automatic diagnosis')}</b><p>{T('Windows 提示无网络或两个公网节点连续无响应时，最多每 3 分钟检测一次。暂停探测后不自动运行。','Runs at most once every 3 minutes after repeated failures. Pausing probes disables automatic checks.')}</p></div>
  <Switch checked={!!d.wifiAuto} aria-label={T('异常时自动检测','Automatic diagnosis')} onCheckedChange={v=>{localStorage.setItem('flux.wifiAuto',v?'1':'0');send('wifiAuto:'+Number(v))}}/></div>

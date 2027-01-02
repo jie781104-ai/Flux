@@ -67,10 +67,11 @@ sealed class YieldGroup {
     readonly Dictionary<int,Entry> items=new Dictionary<int,Entry>();
     [DllImport("user32.dll")]static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")]static extern uint GetWindowThreadProcessId(IntPtr h,out int pid);
-    public static bool InFront(){
+    public static int ForegroundGame(){
         int id;GetWindowThreadProcessId(GetForegroundWindow(),out id);
-        try{return id>0&&ProcessLabel.IsGame(id);}catch{return false;}
+        try{return id>0&&ProcessLabel.IsGame(id)?id:0;}catch{return 0;}
     }
+    public static bool InFront(){return ForegroundGame()>0;}
     static bool Allowed(Process p){
         var path=p.MainModule.FileName;
 #if QA

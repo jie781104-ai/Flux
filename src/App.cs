@@ -44,7 +44,7 @@ partial class Desktop {
         };
         W.Closing+=(o,e)=>{
 #if !QA
-            if(!realExit&&!ReadOnlyMode&&!demo&&!installBusy&&loadedUI&&W.IsVisible&&W.WindowState!=WindowState.Minimized){
+            if(!realExit&&!ReadOnlyMode&&!demo&&!installBusy&&(loadedUI||openedBefore)&&W.IsVisible&&W.WindowState!=WindowState.Minimized){
                 e.Cancel=true;
                 W.Dispatcher.BeginInvoke(new Action(()=>{if(!closing)W.WindowState=WindowState.Minimized;}));return;
             }
@@ -54,7 +54,7 @@ partial class Desktop {
                 if(!finishing)Restore();
                 return;
             }
-            closing=true;timer.Stop();ReleaseHelpers();gameRadio.Dispose();pauses.Release();
+            closing=true;timer.Stop();ReleaseHelpers();gameDownloads.Release();gameRadio.Dispose();pauses.Release();
             if(session.Active)Restore();else EndLimit();
             if(capture!=null)capture.Stop();
             if(tray!=null){tray.Visible=false;tray.Dispose();}
@@ -74,7 +74,7 @@ partial class Desktop {
             }
         };
     }
-    public void ShowWindow(){W.Show();if(W.WindowState==WindowState.Minimized)W.WindowState=fullscreen?WindowState.Maximized:WindowState.Normal;W.Activate();if(tray!=null)tray.Visible=false;}
+    public void ShowWindow(){trayOnlyLaunch=false;W.Show();EnsureLiquid();if(W.WindowState==WindowState.Minimized)W.WindowState=fullscreen?WindowState.Maximized:WindowState.Normal;W.Activate();if(tray!=null)tray.Visible=false;}
     bool yieldedToGame;
     long nextInactivePaint;
     void YieldToMatch(bool front){
@@ -88,15 +88,25 @@ partial class Desktop {
             }
         }catch{}
     }
+    long nextTrayPoll;
+    bool IdleTray(){
+        return !W.IsVisible&&!session.Active&&!extreme&&capture==null&&!recordPending&&!finishing&&
+            trial==null&&!pauses.Pending&&limit==null&&!starting&&!repairingWifi&&!blockAuto&&!demo&&!ReadOnlyMode;
+    }
     async void Poll(){
         if(busy||closing)return;
         busy=true;
         try{
+            bool idle=IdleTray();
+            // A foreground game wakes the full pipeline immediately. Hidden starts are picked
+            // up by the bounded fallback even if no window has been created yet.
+            if(idle&&Stopwatch.GetTimestamp()<nextTrayPoll&&!YieldGroup.InFront())return;
+            nextTrayPoll=idle?Stopwatch.GetTimestamp()+4*Stopwatch.Frequency:0;
             var targetNow=target;
             bool quiet=QuietMatch;
             bool quietEntry=!extreme&&!ReadOnlyMode&&!blockAuto&&auto.IsChecked==true&&quietNet.IsChecked==true&&trial==null&&!session.Active;
             bool profile=extreme&&!ReadOnlyMode;
-            var s=await Task.Run(()=>sensor.Read(quiet?"":targetNow,quietEntry,profile));
+            var s=await Task.Run(()=>sensor.Read(quiet?"":targetNow,quietEntry,profile,idle));
             if(closing||targetNow!=target||quiet!=QuietMatch)return;
             if(limit!=null&&!starting&&!limit.Active){
                 limitInfo.Text=limit.ExitCode==0?"临时上传策略已撤销。":"策略未运行或撤销未确认。若仍限速，请重启 Windows 以清除临时策略。";
@@ -108,8 +118,10 @@ partial class Desktop {
 #endif
             if(finishing)return;
             CheckGameTunnel(s);
-            YieldToMatch(s.Game&&!W.IsActive&&YieldGroup.InFront());
-            VitalTick(s);
+            bool gameInFront=s.Game&&!W.IsActive&&YieldGroup.InFront();
+            YieldToMatch(gameInFront);
+            CoverTick(gameInFront&&!demo&&!ReadOnlyMode&&CoverCheck.ByGame(W,s.GameId),Stopwatch.GetTimestamp());
+            if(!idle||s.Game)VitalTick(s);
             if(pauses.Pending){
                 int before=pauses.ActiveCount;
                 var delta=pauses.Update(s.Game);
@@ -129,7 +141,7 @@ partial class Desktop {
             if(finishing)return;
             if(extreme)UltimateTick(s);
             s.Focus=session.Active;
-            samples.Add(s);WatchWireless(s);AutoCompare();ReviewTick();
+            samples.Add(s);WatchWireless(s);if(!idle||s.Game){AutoCompare();ReviewTick();}
             if(samples.Count>330)samples.RemoveRange(0,samples.Count-330);
             if(capture!=null&&(!s.Game||W.IsActive)){
                 var cap=capture;
@@ -149,17 +161,17 @@ partial class Desktop {
     bool extreme,wallpaperChecked;
     const string ExtremeHint="采集前台帧时间，按本局负载调整后台与插电性能偏好。对局中保持开启，赛后核对影响。";
     void Extreme(){BeginUltimate();}
-    string PauseWallpaper(){
+    string PauseWallpaper(int targetPid=0,long targetBorn=0){
         wallpaperChecked=true;
         var list=new List<ProcMember>();
         using(var me=Process.GetCurrentProcess())
         foreach(var name in new[]{"wallpaper32","wallpaper64"})
             foreach(var p in Process.GetProcessesByName(name))using(p)try{
-                if(p.SessionId==me.SessionId&&!pauses.Has(p.Id)&&GamePause.Candidate(p))
+                if((targetPid==0||targetPid==p.Id&&targetBorn==p.StartTime.ToFileTimeUtc())&&p.SessionId==me.SessionId&&!pauses.Has(p.Id)&&GamePause.Candidate(p))
                     list.Add(new ProcMember{Id=p.Id,Name=p.ProcessName,Boot=p.StartTime,CanPause=true});
             }catch{}
         if(list.Count==0)return "没有可新增暂停的动态壁纸。";
-        if(!Sensors.Running(Sensors.Game))return "游戏已退出，未暂停壁纸。";
+        if(!YieldGroup.InFront()||!Sensors.Running(Sensors.Game))return "游戏已退出或切出，未暂停壁纸。";
         pauses.Queue(list);
         int before=pauses.ActiveCount;
         var receipt=pauses.Update(true);
@@ -208,13 +220,22 @@ partial class Desktop {
         if(trial!=null)CancelTrial("已结束专注，本轮未完成。");
         var log=run;var worker=guard;
         ReleaseHelpers();
+        var freed=gameDownloads.Release();
+        if(freed!=""&&log!=null)log.Log(freed);
         bool releaseRadio=gameRadio.Active;
         gameRadio.Step(null,false);
+        if(log!=null)log.WifiTime.Observe(System.Diagnostics.Stopwatch.GetTimestamp(),false,false,false);
         if(releaseRadio&&log!=null){
             string msg=gameRadio.Released?"已释放临时无线保护。":"请核对无线保护释放状态。";
             log.Log(msg);AddReceipt(msg);
         }
         Task<string> wifiEvents=null;
+        DateTime stoppedAt=DateTime.UtcNow;
+        Task<RoundPerf[]> tail=null;
+        if(log!=null&&log.Seen&&log.During.Any(v=>v.GameId>0)){
+            DateTime from=log.Start.ToUniversalTime();
+            tail=Task.Run(()=>PlayLog.Reconcile(from,stoppedAt));
+        }
         if(log!=null&&log.Quiet&&log.Seen&&log.During.Any(x=>x.Wifi)){
             DateTime begin=log.During[0].Time,until=DateTime.Now;
             wifiEvents=Task.Run(()=>PassiveLink.Disconnects(begin,until));
@@ -241,7 +262,13 @@ partial class Desktop {
             if(wasAwake)text="已解除防休眠请求。  "+text;
             if(log!=null&&log.Stopped&&!log.Warn)text+="  已停止测帧并核对临时策略。";
             if(log!=null){
-                receiptReview=log.Audit(englishUI);
+                if(tail!=null){
+                if(await Task.WhenAny(tail,Task.Delay(2500))==tail)log.Recover(await tail,stoppedAt);
+                else log.Log("退出日志仍在写入，保留实时捕获的完整回合。");
+            }
+            log.AlignHot();
+            receiptReview=log.Audit(englishUI)+"\n"+log.RecoverySummary(englishUI);
+            if(log.Rounds.Count>0)AddReceipt(log.RoundLine(englishUI));
                 if(!decisionShown)AddReceipt("未完成可比基线，无法核对帧率变化。");
                 AddReceipt(log.PacketSummary(englishUI));AddReceipt(PressureReport.Describe(log,englishUI));AddReceipt(log.Low.Detail);AddReceipt(ThreadMeter.Describe(log,englishUI));AddReceipt(Adaptive.Correlate(log.During,log.Trace));
             }
@@ -271,7 +298,7 @@ partial class Desktop {
     void FinishLog(PlayLog log,string text){
         var caution=Session.Pending||log.Warn;
         var recovery=text+(log.Warn?"  ·  管理员策略撤销未确认，请检查临时限速和快照。":"");
-        string summary=log.Frames.SummaryText();
+        string summary=log.MeasuredFrames();
         if(log.Seen){
             try{
                 reportPath=log.Save(recovery);log.CompleteJournal();
@@ -384,7 +411,7 @@ static class Program {
                     return 0;
                 }
                 var app=new Application();
-                var desktop=new Desktop(false);
+                var desktop=new Desktop(false,args.Contains("--tray"));
                 app.SessionEnding+=(s,e)=>desktop.realExit=true;
                 if(args.Contains("--tray")){
                     // WPF rejects a first non-activating Show on a maximized window.

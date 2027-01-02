@@ -334,24 +334,36 @@ function Panel({id,d,open,ask,pref,change,lang,changeLang,commit,tone,selectTone
  if(id==='focus')return <>
   {d.extreme&&<Line title={d.recordState} detail={d.saveError?(en?'Checkpoint failed. Check disk space.':'本机快照写入失败，请检查存储空间。'):(en?'Local summary every 20s during gameplay.':'游戏期间每 20 秒保存一次本机摘要。')}>{d.canRetry&&<Cmd id="retryCapture" d={d}>{en?'Retry':'重新授权'}</Cmd>}</Line>}
   <FocusAction d={d} commit={commit} en={en}/>
+  {d.radioQuality&&<Line title={en?'Wi-Fi link':'无线链路'} detail={d.radioQuality}/>}
+  {d.extreme&&d.networkGuard&&<Line title={en?'Live protection':'本次网络保护'} detail={d.networkGuard}/>}
   {d.decision?.lines?.length>0&&<Line title={en?'Optimization details':'优化明细'} detail={d.decision.state}><Button onClick={e=>open('receipt',e)}>{en?'View all':'查看全部'}</Button></Line>}
   {o('auto',en?'Auto-Start on Game Launch':'游戏启动时自动开启',en?'Activates while Flux is running; auto-restores after game exit.':'Flux 运行时生效，退出游戏后自动恢复。')}
-  {o('yield',en?'Background CPU Yield':'后台让出处理器',en?'Lowers priority for busy, hidden launcher and graphics control apps while the game is in front.':'在游戏前台临时降低持续争用资源的隐藏启动器与显卡控制面板优先级。')}
+  {d.targetsFps&&<Line title={en?'Frame reference':'慢帧参考'} detail={en?'Used to spot frame dips. Does not cap FPS.':'用于识别持续掉帧，不修改帧率上限。'}>
+   <Select aria-label={en?'Frame reference':'慢帧参考'} items={choiceItems(d.targetsFps.map(v=>v?v+' FPS':(en?'Auto':'自动')+(d.displayFps?' · '+d.displayFps+' Hz':'')))} value={String(d.selectedFps)} disabled={d.extreme} onValueChange={v=>send('fpsTarget:'+v)}/></Line>}
+  {d.targetsFps&&<Line title={en?'One-time analysis':'单次深查'} detail={en?'Optional 8 s trace on a frame dip. Adds work during play. Local summary only.':'遇到慢帧时额外测约 8 秒。会增加开销，仅保留本机摘要，下次自动关闭。'}>
+    <Select aria-label={en?'One-time analysis':'单次深查'} items={choiceItems(en?['Off','CPU scheduling','GPU busy']:['关闭','线程调度','逐帧 GPU'])} value={String(d.probeNext)} disabled={d.extreme} onValueChange={v=>send('probeNext:'+v)}/></Line>}
+  {o('yield',en?'Background CPU Yield':'后台让出处理器',en?'Lowers priority for busy, hidden launcher, wallpaper and graphics helpers while the game is in front.':'游戏线程繁忙时，让反复抢占的隐藏辅助进程降低优先级，按需提前暂停动态壁纸。')}
+  {d.options.yield.value&&d.options.memoryYield&&o('memoryYield',en?'Background memory priority':'内存优先让路',en?'Under memory pressure, Windows can reclaim new background pages first. No forced memory clearing.':'内存紧张时，降低争用资源的隐藏辅助进程的内存优先级。由 Windows 决定何时回收，不强制清空内存。')}
+  {d.options.yield.value&&d.options.ecoYield&&o('ecoYield',en?'EcoQoS for helpers · test':'后台节能调度 · 对照',en?'Optional. Ask Windows to favor efficiency for busy hidden helpers. Does not change game scheduling.':'可选对照。仅对持续占用 CPU 的隐藏辅助进程请求 EcoQoS，不改游戏调度。')}
   {o('quietNet',en?'Network comparison':'网络对照模式',en?'Turn on to stop active probes, traffic monitoring, Wi-Fi adjustments and upload limits.':'关闭时检测网关及双公网。打开此项可停用主动探测、无线调整和上传限速。')}
+  {!d.options.quietNet.value&&d.options.streamGuard&&o('streamGuard',en?'Wi-Fi match guard':'Wi-Fi 对局保护',en?'On a strong link with repeated local spikes or isolated receive stalls, keep temporary media mode across short round breaks. No driver edits.':'自适应模式。强信号下反复停收或网关与公网同步抖动时，尝试临时开启媒体流模式。切网、切出或退游时释放。')}
   {!d.options.quietNet.value&&o('scanLease',en?'Wi-Fi scan experiment':'无线扫描实验',en?'Off by default. Pause background Wi-Fi scans on strong links while playing. Roaming can be delayed.':'默认关闭。游戏前台且信号强时暂停后台扫描，可能延迟漫游。')}
-  {!d.options.quietNet.value&&o('limit',en?'Smart Upload Guard':'智能上传保护',en?'Only caps known uploaders during correlated congestion. Requires UAC.':'仅在上传与双节点异常重合时限制持续抢上传的已知下载器，需管理员权限。')}
+  {!d.options.quietNet.value&&o('limit',en?'Smart Upload Guard':'智能上传保护',en?'Only caps repeated, dominant uploads during congestion. Per-app rates use event time and appear after a short delay. Requires UAC.':'仅在拥塞时限制持续占主要上传的已知程序。应用流量按事件时间统计，显示稍有延迟，需管理员权限。')}
+  {!d.options.quietNet.value&&d.options.downloadGuard&&o('downloadGuard',en?'Yield background downloads':'后台下载让路',en?'Opt in. During sustained queueing, briefly pause a hidden qBittorrent, FDM or IDM process in Program Files. Up to 25 s. Transfers may reconnect.':'仅在持续下载挤占网络时，临时暂停标准目录下隐藏的 qBittorrent、FDM 或 IDM 进程，最长 25 秒。下载可能需要重连。')}
   {o('sync',en?'Pause Sync Clients in Match':'对局中暂停同步',en?'Suspends windowless OneDrive & Phone Link during match; resumes on exit.':'仅暂停无窗口的 OneDrive 与手机连接，退游恢复。')}
   <h4>{en?'Light Focus':'轻量专注'}</h4>
   {o('fast',en?'AC Best Performance Power':'插电时优先性能')}{o('wifi',en?'Minimize Wi-Fi Power Saving':'降低 Wi-Fi 省电干预')}{o('game',en?'Enable Windows Game Mode':'启用 Windows 游戏模式')}{o('dvr',en?'Disable Background Game DVR':'临时关闭游戏录制')}
   {d.active&&<p>{d.sessionInfo}</p>}</>
  if(id==='device')return <>
-  <Line title={d.model} detail={d.display} icon={Monitor}/>
+  <Line title={d.model} detail={d.displayInfo?(en?'Primary desktop · ':'主屏桌面 · ')+d.display:d.display} icon={Monitor}/>
+  {d.displayInfo?.higher&&<Line title={en?'Higher refresh rate available':'主屏可用更高刷新率'} detail={en?'Windows lists '+d.displayInfo.max+' Hz at the same resolution. This affects the display, not rendered FPS. Check outside a game.':'同分辨率下 Windows 还列出了 '+d.displayInfo.max+' Hz。刷新率影响画面显示，不会直接提高游戏帧数。请在游戏外核对。'}>
+   <Cmd d={d} id="display" disabled={d.active||d.game||d.readOnly}>{en?'Advanced Display':'高级显示'}</Cmd></Line>}
   <Line title={d.cpu} detail={d.coreStatus} icon={Cpu}/>
   <div className="cores">{d.core.map((v,i)=><span key={i} title={'CPU '+i+' · '+fmt(v)+'%'}><i style={{height:Math.max(0,v)+'%'}}/></span>)}</div>
   <Line title={d.gpu} detail={d.heat+(en?'\nPower ':'\n功耗 ')+fmt(d.gpuPower,1)+(en?' W　·　Clock ':' W　·　频率 ')+fmt(d.gpuClock)+(en?' MHz　·　VRAM ':' MHz　·　显存 ')+fmt(d.vram/1024,1)+(en?' GB\nPower Limit ':' GB\n功率上限 ')+fmt(d.cap)+(en?' W　·　Max ':' W　·　最高 ')+fmt(d.maxW)+' W'} icon={Gpu}/>
   <Line title={(en?'Physical RAM · ':'物理内存 · ')+d.ram} detail={(en?'Available ':'可用 ')+fmt(d.stats.Free,1)+(en?' GB　·　Used ':' GB　·　占用 ')+fmt(d.stats.Mem)+'%'} icon={MemoryStick}><Button onClick={()=>ask('memory')}>{en?'Purge RAM':'整理内存'}</Button></Line>
   <Line title={en?'System Timer':'系统时钟'} detail={d.timer+' ms'} icon={Timer}/>
-  <div className="actions"><Cmd d={d} id="gpu">{en?'Graphics Settings':'图形设置'}</Cmd><Cmd d={d} id="display">{en?'Advanced Display':'高级显示'}</Cmd></div></>
+  <div className="actions"><Cmd d={d} id="gpu">{en?'Graphics Settings':'图形设置'}</Cmd>{!d.displayInfo?.higher&&<Cmd d={d} id="display" disabled={d.active||d.game||d.readOnly}>{en?'Advanced Display':'高级显示'}</Cmd>}</div></>
  if(id==='region')return <RegionPanel d={d} en={en}/>
  if(id==='wireless')return <Diagnostics d={d} en={en}/>
  if(id==='settings')return <>
@@ -369,7 +381,7 @@ function Panel({id,d,open,ask,pref,change,lang,changeLang,commit,tone,selectTone
   {d.sharing?.endpoint&&!d.sharing.undecided&&<Line title={en?'Automatic match feedback':'赛后自动反馈'} detail={d.sharing.automatic?(en?'On · Turn off to cancel pending summaries.':'已开启 · 关闭后取消待发送的摘要。'):(en?'Off · Stays off until you choose to re-enable.':'已关闭 · 开启极限模式也不会重新打开。')}><Switch aria-label={en?'Automatic match feedback':'赛后自动反馈'} checked={d.sharing.automatic} disabled={d.readOnly} onCheckedChange={v=>{if(!v)send('share:{"action":"disable"}');else ask('enableFeedback')}}/></Line>}
   <FeedbackBox d={d} en={en} send={send}/>
   <Line title={en?'Restore Snapshot':'恢复快照'} detail={d.pending?(en?'Pending temporary settings detected.':'检测到待恢复的设置。'):d.active?(en?'End active session and revert temporary tweaks.':'结束当前会话并还原临时设置。'):(en?'No pending temporary changes.':'当前没有待恢复的更改。')}><Cmd d={d} id="restore" disabled={!d.active&&!d.pending}>{en?'Restore Now':'立即恢复'}</Cmd></Line>
-  <p>Flux Liquid {d.version||'11.1.0'}　·　Windows x64　·　Glisse</p></>
+  <p>Flux Liquid {d.version||'15.0.0'}　·　Windows x64　·　{en?'Stable · signed updates':'正式版 · 更新清单签名验证'}</p></>
  if(id==='ranking')return <><Line title={en?'Live Upload':'实时上传'} detail={d.topUp||(en?'Start Extreme Mode to inspect app flows.':'等待极限模式开始采样。')}/><Line title={en?'Live Download':'实时下载'} detail={d.topDown||(en?'Start Extreme Mode to inspect app flows.':'等待极限模式开始采样。')}/><p>{d.guard} {d.policy}</p><Line title={en?'NIC Download':'网卡下载'} detail={d.down}/><Line title={en?'NIC Upload':'网卡上传'} detail={d.up}/></>
  if(id==='probe')return <Probe d={d} en={en}/>
  if(id==='trial')return <>
@@ -410,6 +422,16 @@ function App(){
  const en=lang==='en'
  const d=useMemo(()=>localizeData(rawD,lang),[rawD,lang])
  const [page,setPage]=useState(0),[dialog,setDialog]=useState(''),[panel,setPanel]=useState(''),[toast,setToast]=useState(''),[compact,setCompact]=useState(false)
+ useEffect(()=>{
+   if(panel!=='device')return
+   send('displayWatch:1')
+   return ()=>send('displayWatch:0')
+ },[panel])
+ useLayoutEffect(()=>{
+   if(!dialog)return
+   send('retain:3')
+   return ()=>send('release:3')
+ },[!!dialog])
  const displayed=useDeferredValue(page),requestedPage=useRef(null),requestAt=useRef(0)
  const scroller=useRef(),direction=useRef(1),origin=useRef(),modal=useRef(),previous=useRef(0),first=useRef(true),lastNote=useRef(''),closeTimer=useRef()
  // Publish before the chart layout effects read theme-dependent CSS colors.
@@ -487,7 +509,7 @@ function App(){
   const dismiss=(fast=false)=>{
    if(launch.classList.contains('ready'))return
    stop()
-   if(fast||rawD.game||reduce()){launch.remove();return}
+   if(fast||rawD.warmResume||rawD.game||reduce()){launch.remove();return}
    const logo=document.querySelector('.brand .fluxF'),mark=launch.querySelector('.fluxF')
    if(logo&&mark){
      const start=mark.getBoundingClientRect(),end=logo.getBoundingClientRect()
@@ -501,17 +523,17 @@ function App(){
   const skip=e=>{if(e.type==='click'||e.key==='Escape'||e.key==='Enter'){e.preventDefault();e.stopPropagation();clearTimeout(handle);dismiss(true)}}
   launch.addEventListener('click',skip)
   window.addEventListener('keydown',skip,true)
-  const handle=setTimeout(()=>dismiss(),reduce()||rawD.game?0:Math.max(0,1370-performance.now()))
+  const handle=setTimeout(()=>dismiss(),reduce()||rawD.warmResume||rawD.game?0:Math.max(0,1370-performance.now()))
   return ()=>{clearTimeout(handle);stop()}
  },[!!rawD])
  const [later,setLater]=useState('')
  const seenReceipt=useRef(0)
  useEffect(()=>{
   const n=d?.decision?.revision
-  if(!n||n<=seenReceipt.current||!d?.hostActive||dialog||d?.sharing?.prompt||d?.sharing?.pendingReport>=0||d?.finishing)return
-  if(panel==='receipt'){seenReceipt.current=n;return}
+  if(!n||n<=Math.max(d?.receiptSeen||0,seenReceipt.current)||!d?.hostActive||dialog||d?.sharing?.prompt||d?.sharing?.pendingReport>=0||d?.finishing)return
+  if(panel==='receipt'){seenReceipt.current=n;send('seenReceipt:'+n);return}
   if(panel)return
-  seenReceipt.current=n
+  seenReceipt.current=n;send('seenReceipt:'+n)
   open('receipt')
  },[d?.decision?.revision,d?.hostActive,dialog,panel,d?.finishing,d?.sharing?.prompt,d?.sharing?.pendingReport])
  if(!d)return <div className="loading"><Brand en={en}/><Spinner/></div>
@@ -557,7 +579,8 @@ function App(){
    </nav>
    {d.sharing?.prompt&&<FirstShare key={d.sharing.prompt} source={d.sharing.prompt} en={en} send={send}/>}
    {d.newVersion&&d.newVersion!==later&&!d.game&&!d.active&&!panel&&!dialog&&!d.sharing?.prompt&&!(d.sharing?.pendingReport>=0)&&!d.caution?
-    <Glass className="notice" style={{borderRadius:23}} role="status"><div><b>{en?'Software update':'发现新版本'} · {d.newVersion}</b><p>{d.update}</p></div>
+    <Glass className="notice" style={{borderRadius:23}} role="status" aria-live="polite"><div className="upgradeText"><b>{en?'Software update':'发现新版本'} · {d.newVersion}</b><p>{d.update}</p>
+    {d.updating&&d.updatePercent>=0?<div role="progressbar" aria-label={en?'Download':'下载进度'} aria-valuenow={d.updatePercent} className="upgradeTrack"><i style={{transform:"scaleX("+d.updatePercent/100+")"}}/></div>:<small>{en?'Your settings stay. Flux restarts after verification.':'保留原设置，验证通过后自动重启。'}</small>}</div>
     <Cmd d={d} primary id="update" loading={d.updating}>{en?'Update now':'立即更新'}</Cmd>
     <Button disabled={d.updating} onClick={()=>setLater(d.newVersion)}>{en?'Later':'稍后'}</Button></Glass>:
     d.sharing?.pendingReport>=0&&!(d.banner&&d.caution)&&!panel&&!dialog?<MatchTag key={d.sharing.pendingReport} d={d} en={en}/>:d.banner&&panel!=='receipt'?<Glass className="notice" style={{borderRadius:23}} role="status"><div><b>{d.banner}</b><p>{d.body}</p></div><button className="jump" aria-label={en?'Dismiss':'知道了'} onClick={()=>send('dismiss')}><X size={18}/></button></Glass>:localizedToast&&<div className="toast" role="status">{localizedToast}</div>}

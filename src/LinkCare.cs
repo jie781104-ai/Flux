@@ -18,6 +18,7 @@ static partial class Wireless {
     }
     public static void InspectLocal(WirelessReport r){
         if(!r.link)return;
+        AdapterFacts.Read(r);
         if(r.route&&r.gateway!=""&&r.ip!=""){
             r.neighborChecked=true;r.neighbor=Neighbor(r);
         }
@@ -64,11 +65,11 @@ static partial class Wireless {
         }catch{r.disconnects=-1;}
     }
     internal static bool CanAuto(WirelessReport r){
-        return r!=null&&!r.changed&&r.link&&r.pathKey!=""&&
+        return r!=null&&!r.changed&&!r.otherRoute&&!r.siteRestricted&&r.link&&r.pathKey!=""&&
             ((r.code=="dns"&&r.tcp>0&&r.resolved==0&&r.route)||r.code=="address"||r.code=="gateway");
     }
     internal static bool CanReconnect(WirelessReport r){
-        return r!=null&&r.link&&!r.changed&&r.route&&r.tested&&r.tcp==0&&r.httpsCount==0&&
+        return r!=null&&r.link&&!r.changed&&!r.otherRoute&&r.route&&r.tested&&r.tcp==0&&r.httpsCount==0&&
             !r.siteRestricted&&(r.code=="unclear"||r.code=="upstream");
     }
     public static string Summary(WirelessReport r){

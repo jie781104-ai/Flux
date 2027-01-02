@@ -14,6 +14,10 @@ class WirelessReport {
     public bool link, gatewayReply, route, tested, https, changed, siteRestricted;
     public int tcp, resolved, web, httpsCount;
     public string device="",driver="";
+    public string band="",roaming="",apsd="",scan="",stream="";
+    public int acSaving=-1;
+    public bool otherRoute;
+    public string action{get{return Wireless.RepairPlan(this);}}
     public bool neighborChecked,neighbor,suggest;
     public int disconnects=-1,switches;
     internal void Decide(){
@@ -24,6 +28,7 @@ class WirelessReport {
         if(!route){code="other";return;}
         if(!tested){code="timeout";return;}
         if(web==2){code="portal";return;}
+        if(siteRestricted&&!https&&web!=1){code="restricted";return;}
         if(resolved==0&&tcp>0&&!https&&web!=1){code="dns";return;}
         if(https||web==1){
             code=resolved<2?"partial":!https?"secure":web!=1?"probe":"ok";return;
@@ -53,6 +58,10 @@ static partial class Wireless {
         r.gateway=p.GatewayAddresses.Select(g=>g.Address).Where(V4).Select(a=>a.ToString()).FirstOrDefault()??"";
         r.dns=String.Join(" · ",p.DnsAddresses.Select(d=>d.ToString()).Take(3));
         r.route=DefaultFor("1.1.1.1",wireless.idx)&&DefaultFor("8.8.8.8",wireless.idx);
+        if(!r.route){
+            uint idx;
+            r.otherRoute=GetBestInterface(BitConverter.ToUInt32(IPAddress.Parse("1.1.1.1").GetAddressBytes(),0),out idx)==0&&idx!=wireless.idx;
+        }
         return wireless.nic.Id+"|"+r.ip+"|"+r.gateway+"|"+r.dns+"|"+r.route;
     }
     static async Task<bool> Gateway(string ip){
@@ -82,7 +91,7 @@ static partial class Wireless {
             if(secure && (int)ServicePointManager.SecurityProtocol!=0 && (ServicePointManager.SecurityProtocol&SecurityProtocolType.Tls12)==0)
                 ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
             var req=(HttpWebRequest)WebRequest.Create(secure?(alternate?"https://example.com/":"https://www.microsoft.com/"):"http://www.msftconnecttest.com/connecttest.txt");
-            req.UserAgent="Flux/8.0 (Windows)";req.Method=secure?"HEAD":"GET";req.Timeout=3700;req.ReadWriteTimeout=1300;
+            req.UserAgent="Flux/14.0 (Windows)";req.Method=secure?"HEAD":"GET";req.Timeout=3700;req.ReadWriteTimeout=1300;
             req.AllowAutoRedirect=false;req.UseDefaultCredentials=false;req.KeepAlive=false;
             req.CachePolicy=new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
             using(var resp=(HttpWebResponse)req.GetResponse()){
@@ -122,6 +131,8 @@ static partial class Wireless {
             r.web=web.Result;r.httpsCount=(secure.Result==1?1:0)+(other.Result==1?1:0);r.https=r.httpsCount>0;r.siteRestricted=secure.Result==3||other.Result==3;r.tested=true;
         }
         if(await Task.WhenAny(local,Task.Delay(2200)).ConfigureAwait(false)==local&&!local.IsFaulted){
+            r.acSaving=detail.acSaving;r.scan=detail.scan;r.stream=detail.stream;
+            r.band=detail.band;r.roaming=detail.roaming;r.apsd=detail.apsd;
             r.device=detail.device;r.driver=detail.driver;r.neighbor=detail.neighbor;r.neighborChecked=detail.neighborChecked;
             r.disconnects=detail.disconnects;r.switches=detail.switches;r.suggest=detail.suggest;
         }
@@ -155,6 +166,10 @@ partial class Desktop {
     string wifiLink="";
     async void CheckWireless(bool automatic=false){
         if(testingWifi||closing)return;
+        if(extreme||Sensors.Running(Sensors.Game)){
+            if(!automatic)Note(englishUI?"Run full Wi-Fi diagnostics outside play.":"请在游戏和极限模式结束后再做完整无线检测。");
+            return;
+        }
         if(QuietMatch){Note(englishUI?"End network comparison first.":"网络对照中，结束后可检测。");return;}
         testingWifi=true;repairResult=wifiComparison="";nextWifi=DateTime.UtcNow.AddMinutes(3);
         Publish();

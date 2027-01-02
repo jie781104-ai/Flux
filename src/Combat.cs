@@ -39,7 +39,7 @@ sealed class MatchStats {
         return new MatchStats{frames=t.Stat.Count,seconds=Round(t.Stat.Duration/1e6),fps=Round(t.Stat.Average),low=Round(t.Low),tail=Round(t.Tail),
           worst=Round(t.Stat.Worst/1000.0),severe=t.Stat.Severe,mode=t.Profile,events=peaks.ToArray(),
           probes=net.N,p95=Round(net.P95),missing=Round(net.Loss),jitter=Round(net.Jitter),
-          cap=rates.Length<60?-1:Math.Floor(rates[rates.Length/10]/5)*5};
+          cap=rates.Length<90||rates[rates.Length/10]<60||rates[rates.Length/10]>=baseline*.9?-1:Math.Floor(rates[rates.Length/10]/5)*5};
     }
 }
 partial class Desktop {
